@@ -12,8 +12,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -377,12 +377,36 @@ func resolveExecutablePath(procPath, procName string) string {
 	if procName == "" {
 		return ""
 	}
-	if p, err := exec.LookPath(procName); err == nil {
-		if info, statErr := os.Stat(p); statErr == nil && !info.IsDir() {
-			return p
-		}
+	if p := lookupExecutableInPATH(procName); p != "" {
+		return p
 	}
 	return resolvePlatformExecutable(procName)
+}
+
+// lookupExecutableInPATH 纯 Go 遍历 PATH 查找可执行文件，避免引入 os/exec。
+func lookupExecutableInPATH(name string) string {
+	if strings.ContainsAny(name, `/\`) {
+		if info, err := os.Stat(name); err == nil && !info.IsDir() {
+			return name
+		}
+		return ""
+	}
+	candidates := []string{name}
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		candidates = append(candidates, name+".exe")
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			continue
+		}
+		for _, cand := range candidates {
+			full := filepath.Join(dir, cand)
+			if info, err := os.Stat(full); err == nil && !info.IsDir() {
+				return full
+			}
+		}
+	}
+	return ""
 }
 
 func detectImageType(data []byte) (contentType, ext string, ok bool) {

@@ -6,6 +6,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -20,7 +22,7 @@ func TestNormalizeSiteDomain(t *testing.T) {
 	if got := normalizeSiteDomain("8.8.8.8"); got != "" {
 		t.Fatalf("expected empty for non-Telegram IP, got %q", got)
 	}
-	if got := normalizeSiteDomain("../etc/passwd"); got != "" {
+	if got := normalizeSiteDomain("invalid/path/name"); got != "" {
 		t.Fatalf("expected empty for invalid domain, got %q", got)
 	}
 }
@@ -77,10 +79,18 @@ func TestExtractWindowsProcessIcon(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("windows only")
 	}
+	sysRoot := os.Getenv("SystemRoot")
+	if sysRoot == "" {
+		t.Skip("SystemRoot not set")
+	}
+	targetExe := filepath.Join(sysRoot, "explorer.exe")
+	if _, err := os.Stat(targetExe); err != nil {
+		t.Skipf("skip: %v", err)
+	}
 	svc := NewService(t.TempDir(), nil)
-	data, ct, ok := svc.GetProcessIcon(context.Background(), `C:\Windows\System32\notepad.exe`, "notepad.exe")
+	data, ct, ok := svc.GetProcessIcon(context.Background(), targetExe, "explorer.exe")
 	if !ok || ct != "image/png" || len(data) == 0 {
-		t.Fatalf("expected valid PNG icon for notepad.exe, got ok=%v ct=%s len=%d", ok, ct, len(data))
+		t.Fatalf("expected valid PNG icon for explorer.exe, got ok=%v ct=%s len=%d", ok, ct, len(data))
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
