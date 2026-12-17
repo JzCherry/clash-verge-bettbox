@@ -1,5 +1,7 @@
 # Clash Verge Rev × Bettbox 能力移植工程
 
+> **非官方衍生构建声明**：本项目是基于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的第三方非官方修改与扩展构建，融合/移植了源自 [Bettbox](https://github.com/appshubcc/Bettbox) 的部分网络工具能力。本项目与 Clash Verge Rev、Bettbox 及 Mihomo 官方无隶属或背书关系；由本构建产生的问题请在本仓库提交 Issue，勿向上游官方反馈。
+
 将 Bettbox 的核心网络工具能力以**独立外挂 + Go Sidecar (`verge-toolbox`)** 形态无侵入集成进 **Clash Verge Rev**（对上游仅修改 8 个挂载点），同时保留零魔改 `verge-mihomo` 与一键跟随上游升级的能力。
 
 ## 已移植功能清单
@@ -29,3 +31,13 @@ node scripts/reset-upstream.mjs
 pnpm.cmd dev
 pnpm.cmd build
 ```
+
+## 开源协议与版权声明
+
+- 本仓库及其衍生构建产物遵循 **[GNU General Public License v3.0 (GPL-3.0-only)](./LICENSE)** 开源协议分发。
+- 本项目基于并整合/借鉴了以下上游开源项目的代码与能力，特此保留并致谢其原版权与协议声明：
+  - **[clash-verge-rev/clash-verge-rev](https://github.com/clash-verge-rev/clash-verge-rev)** — `GPL-3.0-only`
+  - **[appshubcc/Bettbox](https://github.com/appshubcc/Bettbox)** — `GPL-3.0`
+  - **[MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)** — `GPL-3.0`
+- **对应源码与修改记录（GPL-3.0 第 5、6 条）**：本仓库完整公开所有外挂前端模块（`overlay/`）、Go Sidecar 源码（`toolbox-core/`）及补丁注入脚本（`scripts/apply-patch.mjs`），并在每次 GitHub Release 中标注所基于的上游 Clash Verge Rev 精确版本 Tag 及本仓库对应提交记录。
+- **商标与第三方标识说明**：`Clash Verge Rev`、`Bettbox` 及连通性检测界面中展示的各第三方平台名称与图标，其版权与商标均归各自权利人所有，仅作功能标识用途。

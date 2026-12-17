@@ -217,14 +217,26 @@ jobs:
           $vergeTag = "${{ needs.check-upstream.outputs.verge_tag }}"
           $customVer = "${{ needs.check-upstream.outputs.custom_version }}"
           $releaseTag = "${{ needs.check-upstream.outputs.release_tag }}"
+          $repo = "${{ github.repository }}"
+          $commitSha = "${{ github.sha }}"
           $checksums = Get-Content release-assets/SHA256SUMS.txt -Raw
 
           $notes = @"
           ## Clash Verge Rev (Bettbox Enhanced) ``$releaseTag``
 
+          > **Unofficial Derivative Build**: This release is a third-party modified build based on Clash Verge Rev with toolbox features ported/adapted from Bettbox. It is **not** affiliated with or endorsed by Clash Verge Rev, Bettbox, or Mihomo. Please report issues from this build to this repository rather than upstream.
+
           - **Upstream Clash Verge Rev**: [$vergeTag](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/$vergeTag)
           - **verge-toolbox Version**: ``v$customVer``
+          - **Corresponding Source**: [``$commitSha``](https://github.com/$repo/tree/$commitSha)
           - **Platform**: Windows x64 (NSIS)
+
+          ### License & Upstream Attribution
+          - **License**: [GPL-3.0-only](https://github.com/$repo/blob/main/LICENSE)
+          - **Upstream & Credits**:
+            - [clash-verge-rev/clash-verge-rev](https://github.com/clash-verge-rev/clash-verge-rev) (GPL-3.0-only)
+            - [appshubcc/Bettbox](https://github.com/appshubcc/Bettbox) (GPL-3.0)
+            - [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) (GPL-3.0)
 
           ### SHA256 Checksums
           ``````text
