@@ -569,17 +569,19 @@ pub async fn install_custom_update(
         final_path.display()
     );
 
-    // 停止 verge-toolbox sidecar 释放安装目录下的文件锁，避免 NSIS 覆盖失败。
-    crate::custom_toolbox::shutdown();
-
+    // 启动安装器：Windows 下若当前为普通权限且 NSIS 安装包需要管理员权限，
+    // 直接 Command::spawn 会返回 os error 740 (ERROR_ELEVATION_REQUIRED)，需回退到 ShellExecuteW("runas") 触发 UAC。
     #[cfg(target_os = "windows")]
     {
         let verge_lang = Config::verge().await.latest_arc().language.clone();
         let lang_id = nsis_language_id(&clash_verge_i18n::current_language(verge_lang.as_deref()));
-        std::process::Command::new(&final_path)
-            .args(["/P", "/UPDATE", "/R", &format!("/LANG={lang_id}")])
-            .spawn()
-            .map_err(|e| format!("failed to launch installer: {e}"))?;
+        let installer_path = final_path.clone();
+        let lang_arg = format!("/LANG={lang_id}");
+        tokio::task::spawn_blocking(move || {
+            launch_windows_installer(&installer_path, &["/P", "/UPDATE", "/R", &lang_arg])
+        })
+        .await
+        .map_err(|e| format!("failed to join installer launcher task: {e}"))??;
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -587,12 +589,97 @@ pub async fn install_custom_update(
         open::that(&final_path).map_err(|e| format!("failed to open installer: {e}"))?;
     }
 
+    // 停止 verge-toolbox sidecar 释放安装目录下的文件锁，避免 NSIS 覆盖失败。
+    crate::custom_toolbox::shutdown();
+
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_millis(400)).await;
         crate::feat::quit().await;
     });
 
     Ok(InstallUpdateOutcome::Installed)
+}
+
+#[cfg(target_os = "windows")]
+fn encode_wide_null(s: &std::ffi::OsStr) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt as _;
+    s.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(target_os = "windows")]
+fn format_windows_cmdline_args(args: &[&str]) -> String {
+    args.iter()
+        .map(|arg| {
+            if arg.is_empty() || arg.contains([' ', '\t', '"']) {
+                format!("\"{}\"", arg.replace('"', "\\\""))
+            } else {
+                (*arg).to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(target_os = "windows")]
+fn launch_windows_installer(installer_path: &Path, args: &[&str]) -> Result<(), String> {
+    use std::ffi::OsStr;
+
+    const ERROR_ELEVATION_REQUIRED: i32 = 740;
+    const SW_SHOWNORMAL: i32 = 1;
+    const SE_ERR_ACCESSDENIED: isize = 5;
+
+    match std::process::Command::new(installer_path).args(args).spawn() {
+        Ok(_) => Ok(()),
+        Err(err) if err.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED) => {
+            logging!(
+                info,
+                Type::System,
+                "[custom-updater] installer requires elevation (os error 740), retrying via ShellExecuteW runas"
+            );
+
+            #[link(name = "shell32")]
+            unsafe extern "system" {
+                fn ShellExecuteW(
+                    hwnd: *mut std::ffi::c_void,
+                    lp_operation: *const u16,
+                    lp_file: *const u16,
+                    lp_parameters: *const u16,
+                    lp_directory: *const u16,
+                    n_show_cmd: i32,
+                ) -> *mut std::ffi::c_void;
+            }
+
+            let operation = encode_wide_null(OsStr::new("runas"));
+            let file = encode_wide_null(installer_path.as_os_str());
+            let params_str = format_windows_cmdline_args(args);
+            let params = encode_wide_null(OsStr::new(&params_str));
+            let dir = installer_path.parent().map(|p| encode_wide_null(p.as_os_str()));
+            let dir_ptr = dir.as_ref().map_or(std::ptr::null(), Vec::as_ptr);
+
+            // SAFETY: 所有指针均指向有效的以 NUL 结尾的 UTF-16 缓冲区（或空指针），在调用期间保持存活。
+            let result = unsafe {
+                ShellExecuteW(
+                    std::ptr::null_mut(),
+                    operation.as_ptr(),
+                    file.as_ptr(),
+                    params.as_ptr(),
+                    dir_ptr,
+                    SW_SHOWNORMAL,
+                )
+            } as isize;
+
+            if result > 32 {
+                Ok(())
+            } else if result == SE_ERR_ACCESSDENIED {
+                Err("administrator privilege elevation was denied or cancelled (UAC)".to_owned())
+            } else {
+                Err(format!(
+                    "failed to launch elevated installer (ShellExecuteW code {result})"
+                ))
+            }
+        }
+        Err(err) => Err(format!("failed to launch installer: {err}")),
+    }
 }
 
 #[tauri::command]
@@ -627,5 +714,19 @@ mod tests {
             Some("524ee0d255587d05222e409c9e269e5557f317316864e0eb1329b00deab8cdbe")
         );
         assert_eq!(parse_sha256_for_asset(content, "other.exe"), None);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn formats_windows_cmdline_args_correctly() {
+        use super::format_windows_cmdline_args;
+        assert_eq!(
+            format_windows_cmdline_args(&["/P", "/UPDATE", "/R", "/LANG=2052"]),
+            "/P /UPDATE /R /LANG=2052"
+        );
+        assert_eq!(
+            format_windows_cmdline_args(&["/D=C:\\Program Files\\Clash Verge"]),
+            "\"/D=C:\\Program Files\\Clash Verge\""
+        );
     }
 }
