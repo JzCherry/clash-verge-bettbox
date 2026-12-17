@@ -1,0 +1,951 @@
+import type { i18n as I18nInstance } from 'i18next'
+import { useTranslation } from 'react-i18next'
+
+export interface CustomMessages {
+  nav: {
+    speedtest: string
+    traffic: string
+    connectivity: string
+  }
+  status: {
+    connected: string
+    connecting: string
+    disconnected: string
+    port: string
+    dataDir: string
+    profile: string
+    version: string
+    refresh: string
+    stageHint: string
+  }
+  speedtest: {
+    title: string
+    subtitle: string
+    plannedFeatures: string
+    start: string
+    again: string
+    stop: string
+    connecting: string
+    latencyPhase: string
+    downloadPhase: string
+    uploadPhase: string
+    donePhase: string
+    download: string
+    upload: string
+    peak: string
+    average: string
+    downloadPeak: string
+    uploadPeak: string
+    outboundDefaultSelectedFmt: string
+    latency: string
+    jitter: string
+    loadedLatency: string
+    rpmAndTraffic: string
+    outboundLabel: string
+    outboundDefault: string
+    outboundDirect: string
+    outboundSelectTitle: string
+    outboundSearchPlaceholder: string
+    quickOutboundsLabel: string
+    outboundNoMatch: string
+    groupsLabel: string
+    nodesLabel: string
+    coreStoppedTip: string
+    providerLabel: string
+    protocolLabel: string
+    durationLabel: string
+    multiThread: string
+    multiThreadDesc: string
+    settingsTitle: string
+    historyTitle: string
+    historyEmpty: string
+    clearHistory: string
+    clearHistoryConfirm: string
+    serverSelectTitle: string
+    serverAuto: string
+    serverSearchPlaceholder: string
+    serverRefresh: string
+    liveCurveTitle: string
+    fallbackHint: string
+    errRejected: string
+    errBlocked: string
+    errTimeout: string
+    errUnavailable: string
+    errCancelled: string
+    credit: string
+    close: string
+    cancel: string
+    confirm: string
+    secondsFmt: string
+    threadsFmt: string
+  }
+  traffic: {
+    title: string
+    subtitle: string
+    plannedFeatures: string
+    day: string
+    week: string
+    month: string
+    today: string
+    upload: string
+    download: string
+    total: string
+    proxyTraffic: string
+    directTraffic: string
+    trendTitle: string
+    trendHourly: string
+    trendDaily: string
+    trendClickHint: string
+    rankTitle: string
+    searchPlaceholder: string
+    hosts: string
+    processes: string
+    nodes: string
+    profiles: string
+    rules: string
+    hits: string
+    totalHits: string
+    peakLabel: string
+    emptyData: string
+    disabledTip: string
+    enableNow: string
+    sinceLabel: string
+    hostDetailTitle: string
+    subdomains: string
+    noSubdomains: string
+    settingsTitle: string
+    enableStats: string
+    enableStatsDesc: string
+    enableDetail: string
+    enableDetailDesc: string
+    retentionLabel: string
+    retentionPermanent: string
+    retentionDaysFmt: string
+    storageDir: string
+    storageDays: string
+    storageSize: string
+    wsConnected: string
+    wsDisconnected: string
+    flushNow: string
+    flushDone: string
+    clearAll: string
+    clearConfirmTitle: string
+    clearConfirmDesc: string
+    cancel: string
+    confirm: string
+    close: string
+    liveBadge: string
+    unknownProfile: string
+  }
+  connectivity: {
+    title: string
+    subtitle: string
+    plannedFeatures: string
+    singleTab: string
+    batchTab: string
+    startCheck: string
+    stopCheck: string
+    retestOne: string
+    allCategories: string
+    catAI: string
+    catStreaming: string
+    catService: string
+    catCNHK: string
+    statusPending: string
+    statusUnlocked: string
+    statusOriginals: string
+    statusRestricted: string
+    statusUnsupported: string
+    statusFailed: string
+    batchSetupBtn: string
+    batchStartBtn: string
+    batchOnlyUnlocked: string
+    batchEmpty: string
+    batchSelectTitle: string
+    batchNodesLabel: string
+    batchPlatformsLabel: string
+    batchSelectGroup: string
+    batchSelectAll: string
+    batchClearAll: string
+    batchSearchPlaceholder: string
+    batchOnlySelected: string
+    batchNoMatchingNodes: string
+    batchNoNodes: string
+    batchSelectedNodesUnit: string
+    batchSelectedPlatformsUnit: string
+    batchNodeCol: string
+    passRate: string
+    passedCount: string
+    totalPassed: string
+    sortBy: string
+    sortDefault: string
+    sortName: string
+    sortLatency: string
+    sortStatus: string
+    sortDesc: string
+    sortAsc: string
+    sortReset: string
+    sortMultiHint: string
+    sortByPlatformsToggle: string
+    latencyLabel: string
+    summaryTitle: string
+    close: string
+    confirm: string
+  }
+  ipRisk: {
+    badgeReady: string
+    badgePending: string
+    hint: string
+    title: string
+    refresh: string
+    privacyToggle: string
+    protectedMode: string
+    riskScore: string
+    riskChecking: string
+    riskUnavailable: string
+    riskLow: string
+    riskMedium: string
+    riskHigh: string
+    riskVeryHigh: string
+    riskAlertEnable: string
+    riskDetailTitle: string
+    forceRecheck: string
+    cachedTag: string
+    freshTag: string
+    tagProxy: string
+    tagVPN: string
+    tagDatacenter: string
+    tagTor: string
+    tagClean: string
+    asnLabel: string
+    ispLabel: string
+    locationLabel: string
+    sourceLabel: string
+    copyIp: string
+    copied: string
+  }
+}
+
+const ZH_CN: CustomMessages = {
+  nav: {
+    speedtest: '测 速',
+    traffic: '统 计',
+    connectivity: '检 测',
+  },
+  status: {
+    connected: 'verge-toolbox 引擎已连接',
+    connecting: '正在连接 verge-toolbox 引擎...',
+    disconnected: 'verge-toolbox 引擎未就绪',
+    port: '本地端口',
+    dataDir: '数据目录',
+    profile: '当前配置',
+    version: '引擎版本',
+    refresh: '刷新状态',
+    stageHint: '当前为阶段 1 引擎基座联调视图，完整模块将在后续阶段接入。',
+  },
+  speedtest: {
+    title: '网络测速',
+    subtitle: '复刻 Bettbox 多源吞吐量测速引擎（支持任意指定节点）',
+    plannedFeatures: '支持 Apple / Cloudflare / Ookla、H1/H2/H3(QUIC)、空载与负载延迟测试。',
+    start: '开始测速',
+    again: '重新测速',
+    stop: '停止测速',
+    connecting: '连接测速服务器',
+    latencyPhase: '测试延迟',
+    downloadPhase: '下载测速',
+    uploadPhase: '上传测速',
+    donePhase: '测速完成',
+    download: '下载速率',
+    upload: '上传速率',
+    peak: '峰值',
+    average: '均值',
+    downloadPeak: '下载峰值',
+    uploadPeak: '上传峰值',
+    outboundDefaultSelectedFmt: '跟随规则（节点选择）',
+    latency: '空载延迟',
+    jitter: '网络抖动',
+    loadedLatency: '负载延迟',
+    rpmAndTraffic: '响应 / 流量',
+    outboundLabel: '测速出站',
+    outboundDefault: '跟随规则（默认出口）',
+    outboundDirect: '本机直连（DIRECT）',
+    outboundSelectTitle: '选择测速出站节点',
+    outboundSearchPlaceholder: '搜索策略组或节点名称...',
+    quickOutboundsLabel: '快捷出口',
+    outboundNoMatch: '没有匹配的策略组或节点',
+    groupsLabel: '策略组',
+    nodesLabel: '节点列表',
+    coreStoppedTip: '内核未运行，当前将直接直连测速',
+    providerLabel: '测速源',
+    protocolLabel: '传输协议',
+    durationLabel: '单向时长',
+    multiThread: '多线程并发测试',
+    multiThreadDesc: '开启后使用 8 线程并发压测带宽，关闭则单线程测试',
+    settingsTitle: '测速设置',
+    historyTitle: '测速记录',
+    historyEmpty: '暂无测速记录',
+    clearHistory: '清空记录',
+    clearHistoryConfirm: '确定清空全部测速历史记录吗？',
+    serverSelectTitle: '测速服务器（Ookla）',
+    serverAuto: '自动优选最低延迟节点',
+    serverSearchPlaceholder: '输入城市或运营商关键词筛选...',
+    serverRefresh: '测延迟刷新',
+    liveCurveTitle: '实时速率曲线',
+    fallbackHint: '已自动降级协议',
+    errRejected: '测速请求被分流规则拦截（REJECT），请切换出站节点后重试。',
+    errBlocked: '测速服务不可用或被当前节点屏蔽，可尝试更换测速源或节点。',
+    errTimeout: '连接测速服务器超时，请检查网络或更换节点。',
+    errUnavailable: '无法连接到测速服务或节点拨号失败。',
+    errCancelled: '测速已手动中止。',
+    credit: '测速源由公开第三方 Apple、Cloudflare 与 Speedtest by Ookla 提供。',
+    close: '关闭',
+    cancel: '取消',
+    confirm: '确认',
+    secondsFmt: '秒',
+    threadsFmt: '线程',
+  },
+  traffic: {
+    title: '流量统计',
+    subtitle: '复刻 Bettbox 长期持久化流量统计引擎',
+    plannedFeatures: '按天持久化存储域名、进程、节点、配置与规则五维流量统计。',
+    day: '日',
+    week: '周',
+    month: '月',
+    today: '回到今天',
+    upload: '上传',
+    download: '下载',
+    total: '总流量',
+    proxyTraffic: '代理流量',
+    directTraffic: '直连流量',
+    trendTitle: '流量趋势',
+    trendHourly: '24 小时分布',
+    trendDaily: '每日趋势',
+    trendClickHint: '点击柱状条可下钻查看该日明细',
+    rankTitle: '流量排行',
+    searchPlaceholder: '搜索域名、进程、节点、配置或规则...',
+    hosts: '域名',
+    processes: '进程',
+    nodes: '节点',
+    profiles: '配置',
+    rules: '规则',
+    hits: '次命中',
+    totalHits: '规则总命中',
+    peakLabel: '峰值',
+    emptyData: '该时间段内暂无流量记录',
+    disabledTip: '流量统计当前已关闭，开启后将自动记录历史流量明细。',
+    enableNow: '立即开启',
+    sinceLabel: '统计起始于',
+    hostDetailTitle: '域名详情',
+    subdomains: '子域名明细',
+    noSubdomains: '无独立子域名记录',
+    settingsTitle: '流量统计设置',
+    enableStats: '启用长期流量统计',
+    enableStatsDesc: '持续订阅内核连接并按天压缩持久化保存',
+    enableDetail: '记录五维明细',
+    enableDetailDesc: '记录域名（含子域名）、进程、节点、配置与规则排行',
+    retentionLabel: '历史保留时长',
+    retentionPermanent: '永久保留',
+    retentionDaysFmt: '天',
+    storageDir: '持久化目录',
+    storageDays: '已存天数',
+    storageSize: '占用空间',
+    wsConnected: '采集通道在线',
+    wsDisconnected: '采集通道等待核心就绪',
+    flushNow: '立即刷盘',
+    flushDone: '已刷盘保存',
+    clearAll: '清空全部记录',
+    clearConfirmTitle: '确认清空所有流量记录？',
+    clearConfirmDesc: '该操作会永久删除本地保存的全部历史流量统计文件，无法恢复。',
+    cancel: '取消',
+    confirm: '确认清空',
+    close: '关闭',
+    liveBadge: '实时采集中',
+    unknownProfile: '默认配置',
+  },
+  connectivity: {
+    title: '连通性测试',
+    subtitle: '单节点与批量多节点流媒体 / AI / 网站连通性检测',
+    plannedFeatures: '支持在不切全局节点的情况下并发检测指定节点解锁情况。',
+    singleTab: '单节点检测',
+    batchTab: '批量多节点矩阵',
+    startCheck: '全部检测',
+    stopCheck: '停止检测',
+    retestOne: '点击重测此项',
+    allCategories: '全部',
+    catAI: 'AI 服务',
+    catStreaming: '流媒体',
+    catService: '常用服务',
+    catCNHK: '国内与港澳台',
+    statusPending: '待检测',
+    statusUnlocked: '已解锁',
+    statusOriginals: '仅自制剧',
+    statusRestricted: '受限/验证',
+    statusUnsupported: '不支持地区',
+    statusFailed: '连接失败',
+    batchSetupBtn: '选择节点与平台',
+    batchStartBtn: '开始批量检测',
+    batchOnlyUnlocked: '仅看存在解锁的节点',
+    batchEmpty: '请先选择要批量检测的节点和平台，然后点击开始。',
+    batchSelectTitle: '配置批量检测范围',
+    batchNodesLabel: '选择节点',
+    batchPlatformsLabel: '选择检测平台',
+    batchSelectGroup: '按策略组选',
+    batchSelectAll: '全选',
+    batchClearAll: '清空',
+    batchSearchPlaceholder: '搜索节点名称、协议或策略组...',
+    batchOnlySelected: '仅看已选',
+    batchNoMatchingNodes: '没有匹配的节点',
+    batchNoNodes: '暂无可用节点',
+    batchSelectedNodesUnit: '个节点',
+    batchSelectedPlatformsUnit: '个平台',
+    batchNodeCol: '节点名称',
+    passRate: '通过率',
+    passedCount: '通过',
+    totalPassed: '总通过数',
+    sortBy: '排序项目',
+    sortDefault: '默认',
+    sortName: '节点名',
+    sortLatency: '延迟优先',
+    sortStatus: '通过优先',
+    sortDesc: '通过优先',
+    sortAsc: '未通过优先',
+    sortReset: '重置排序',
+    sortMultiHint: '可点击多个测试项目按先后顺序组合排序',
+    sortByPlatformsToggle: '按平台组合排序',
+    latencyLabel: '延迟',
+    summaryTitle: '测试结果汇总',
+    close: '关闭',
+    confirm: '确认',
+  },
+  ipRisk: {
+    badgeReady: 'IP 风险引擎就绪',
+    badgePending: 'IP 风险引擎待连接',
+    hint: '已接入 Bettbox IP 风险评分、隐私打码与 24 小时本地缓存',
+    title: '出口 IP 与风险检测',
+    refresh: '手动刷新 IP 与风险',
+    privacyToggle: 'IP 隐私保护（隐藏真实 IP）',
+    protectedMode: '隐私保护已开启',
+    riskScore: '风险评分',
+    riskChecking: '评估风险中...',
+    riskUnavailable: '暂未获取风险评分',
+    riskLow: '低风险',
+    riskMedium: '中风险',
+    riskHigh: '高风险',
+    riskVeryHigh: '极高风险',
+    riskAlertEnable: '自动评估 IP 风险',
+    riskDetailTitle: 'IP 风险详情（Scamalytics）',
+    forceRecheck: '强制重新评估',
+    cachedTag: '本地缓存',
+    freshTag: '实时评估',
+    tagProxy: '代理 IP',
+    tagVPN: 'VPN 出口',
+    tagDatacenter: '机房数据中心',
+    tagTor: 'Tor 出口',
+    tagClean: '未命中高危特征',
+    asnLabel: 'ASN',
+    ispLabel: '运营商',
+    locationLabel: '位置',
+    sourceLabel: '数据源',
+    copyIp: '点击复制 IP',
+    copied: '已复制',
+  },
+}
+
+const ZH_TW: CustomMessages = {
+  nav: {
+    speedtest: '測 速',
+    traffic: '統 計',
+    connectivity: '檢 測',
+  },
+  status: {
+    connected: 'verge-toolbox 引擎已連線',
+    connecting: '正在連線 verge-toolbox 引擎...',
+    disconnected: 'verge-toolbox 引擎未就緒',
+    port: '本地連接埠',
+    dataDir: '資料目錄',
+    profile: '目前設定',
+    version: '引擎版本',
+    refresh: '重新整理狀態',
+    stageHint: '目前為階段 1 引擎基座聯調檢視，完整模組將在後續階段接入。',
+  },
+  speedtest: {
+    title: '網路測速',
+    subtitle: '復刻 Bettbox 多源吞吐量測速引擎（支援任意指定節點）',
+    plannedFeatures: '支援 Apple / Cloudflare / Ookla、H1/H2/H3(QUIC)、空載與負載延遲測試。',
+    start: '開始測速',
+    again: '重新測速',
+    stop: '停止測速',
+    connecting: '連線測速伺服器',
+    latencyPhase: '測試延遲',
+    downloadPhase: '下載測速',
+    uploadPhase: '上傳測速',
+    donePhase: '測速完成',
+    download: '下載速率',
+    upload: '上傳速率',
+    peak: '峰值',
+    average: '均值',
+    downloadPeak: '下載峰值',
+    uploadPeak: '上傳峰值',
+    outboundDefaultSelectedFmt: '跟隨規則（節點選擇）',
+    latency: '空載延遲',
+    jitter: '網路抖動',
+    loadedLatency: '負載延遲',
+    rpmAndTraffic: '回應 / 流量',
+    outboundLabel: '測速出站',
+    outboundDefault: '跟隨規則（預設出口）',
+    outboundDirect: '本機直連（DIRECT）',
+    outboundSelectTitle: '選擇測速出站節點',
+    outboundSearchPlaceholder: '搜尋策略組或節點名稱...',
+    quickOutboundsLabel: '快捷出口',
+    outboundNoMatch: '沒有符合條件的策略組或節點',
+    groupsLabel: '策略組',
+    nodesLabel: '節點列表',
+    coreStoppedTip: '核心未執行，目前將直接直連測速',
+    providerLabel: '測速源',
+    protocolLabel: '傳輸協定',
+    durationLabel: '單向時長',
+    multiThread: '多執行緒並發測試',
+    multiThreadDesc: '開啟後使用 8 執行緒壓測頻寬，關閉則單執行緒測試',
+    settingsTitle: '測速設定',
+    historyTitle: '測速紀錄',
+    historyEmpty: '暫無測速紀錄',
+    clearHistory: '清空紀錄',
+    clearHistoryConfirm: '確定清空全部測速歷史紀錄嗎？',
+    serverSelectTitle: '測速伺服器（Ookla）',
+    serverAuto: '自動優選最低延遲節點',
+    serverSearchPlaceholder: '輸入城市或營運商關鍵字篩選...',
+    serverRefresh: '測延遲重新整理',
+    liveCurveTitle: '即時速率曲線',
+    fallbackHint: '已自動降級協定',
+    errRejected: '測速請求被分流規則攔截（REJECT），請切換出站節點後重試。',
+    errBlocked: '測速服務不可用或被目前節點屏蔽，可嘗試更換測速源或節點。',
+    errTimeout: '連線測速伺服器逾時，請檢查網路或更換節點。',
+    errUnavailable: '無法連線到測速服務或節點撥號失敗。',
+    errCancelled: '測速已手動中止。',
+    credit: '測速源由公開第三方 Apple、Cloudflare 與 Speedtest by Ookla 提供。',
+    close: '關閉',
+    cancel: '取消',
+    confirm: '確認',
+    secondsFmt: '秒',
+    threadsFmt: '執行緒',
+  },
+  traffic: {
+    title: '流量統計',
+    subtitle: '復刻 Bettbox 長期持久化流量統計引擎',
+    plannedFeatures: '按天持久化儲存網域、處理程序、節點、設定檔與規則五維流量統計。',
+    day: '日',
+    week: '週',
+    month: '月',
+    today: '回到今天',
+    upload: '上傳',
+    download: '下載',
+    total: '總流量',
+    proxyTraffic: '代理流量',
+    directTraffic: '直連流量',
+    trendTitle: '流量趨勢',
+    trendHourly: '24 小時分佈',
+    trendDaily: '每日趨勢',
+    trendClickHint: '點擊柱狀條可下鑽查看該日明細',
+    rankTitle: '流量排行',
+    searchPlaceholder: '搜尋網域、處理程序、節點、設定檔或規則...',
+    hosts: '網域',
+    processes: '處理程序',
+    nodes: '節點',
+    profiles: '設定檔',
+    rules: '規則',
+    hits: '次命中',
+    totalHits: '規則總命中',
+    peakLabel: '峰值',
+    emptyData: '該時間區間內暫無流量紀錄',
+    disabledTip: '流量統計目前已關閉，開啟後將自動紀錄歷史流量明細。',
+    enableNow: '立即開啟',
+    sinceLabel: '統計起始於',
+    hostDetailTitle: '網域詳情',
+    subdomains: '子網域明細',
+    noSubdomains: '無獨立子網域紀錄',
+    settingsTitle: '流量統計設定',
+    enableStats: '啟用長期流量統計',
+    enableStatsDesc: '持續訂閱核心連線並按天壓縮持久化儲存',
+    enableDetail: '紀錄五維明細',
+    enableDetailDesc: '紀錄網域（含子網域）、處理程序、節點、設定檔與規則排行',
+    retentionLabel: '歷史保留時長',
+    retentionPermanent: '永久保留',
+    retentionDaysFmt: '天',
+    storageDir: '持久化目錄',
+    storageDays: '已存天數',
+    storageSize: '佔用空間',
+    wsConnected: '採集通道在線',
+    wsDisconnected: '採集通道等待核心就緒',
+    flushNow: '立即寫入磁碟',
+    flushDone: '已寫入磁碟',
+    clearAll: '清空全部紀錄',
+    clearConfirmTitle: '確認清空所有流量紀錄？',
+    clearConfirmDesc: '此操作會永久刪除本地儲存的全部歷史流量統計檔案，無法復原。',
+    cancel: '取消',
+    confirm: '確認清空',
+    close: '關閉',
+    liveBadge: '即時採集中',
+    unknownProfile: '預設設定',
+  },
+  connectivity: {
+    title: '連通性測試',
+    subtitle: '單節點與批次多節點串流媒體 / AI / 網站連通性檢測',
+    plannedFeatures: '支援在不切全域節點的情況下並發檢測指定節點解鎖狀況。',
+    singleTab: '單節點檢測',
+    batchTab: '批次多節點矩陣',
+    startCheck: '全部檢測',
+    stopCheck: '停止檢測',
+    retestOne: '點擊重測此項',
+    allCategories: '全部',
+    catAI: 'AI 服務',
+    catStreaming: '串流媒體',
+    catService: '常用服務',
+    catCNHK: '國內與港澳台',
+    statusPending: '待檢測',
+    statusUnlocked: '已解鎖',
+    statusOriginals: '僅自製劇',
+    statusRestricted: '受限/驗證',
+    statusUnsupported: '不支援地區',
+    statusFailed: '連線失敗',
+    batchSetupBtn: '選擇節點與平台',
+    batchStartBtn: '開始批次檢測',
+    batchOnlyUnlocked: '僅看存在解鎖的節點',
+    batchEmpty: '請先選擇要批次檢測的節點與平台，然後點擊開始。',
+    batchSelectTitle: '設定批次檢測範圍',
+    batchNodesLabel: '選擇節點',
+    batchPlatformsLabel: '選擇檢測平台',
+    batchSelectGroup: '按策略組選',
+    batchSelectAll: '全選',
+    batchClearAll: '清空',
+    batchSearchPlaceholder: '搜尋節點名稱、協定或策略組...',
+    batchOnlySelected: '僅看已選',
+    batchNoMatchingNodes: '沒有符合條件的節點',
+    batchNoNodes: '暫無可用節點',
+    batchSelectedNodesUnit: '個節點',
+    batchSelectedPlatformsUnit: '個平台',
+    batchNodeCol: '節點名稱',
+    passRate: '通過率',
+    passedCount: '通過',
+    totalPassed: '總通過數',
+    sortBy: '排序項目',
+    sortDefault: '預設',
+    sortName: '節點名',
+    sortLatency: '延遲優先',
+    sortStatus: '通過優先',
+    sortDesc: '通過優先',
+    sortAsc: '未通過優先',
+    sortReset: '重設排序',
+    sortMultiHint: '可點擊多個測試項目按先後順序組合排序',
+    sortByPlatformsToggle: '按平台組合排序',
+    latencyLabel: '延遲',
+    summaryTitle: '測試結果彙總',
+    close: '關閉',
+    confirm: '確認',
+  },
+  ipRisk: {
+    badgeReady: 'IP 風險引擎就緒',
+    badgePending: 'IP 風險引擎待連線',
+    hint: '已接入 Bettbox IP 風險評分、隱私遮罩與 24 小時本地快取',
+    title: '出口 IP 與風險檢測',
+    refresh: '手動重新整理 IP 與風險',
+    privacyToggle: 'IP 隱私保護（隱藏真實 IP）',
+    protectedMode: '隱私保護已開啟',
+    riskScore: '風險評分',
+    riskChecking: '評估風險中...',
+    riskUnavailable: '暫未取得風險評分',
+    riskLow: '低風險',
+    riskMedium: '中風險',
+    riskHigh: '高風險',
+    riskVeryHigh: '極高風險',
+    riskAlertEnable: '自動評估 IP 風險',
+    riskDetailTitle: 'IP 風險詳情（Scamalytics）',
+    forceRecheck: '強制重新評估',
+    cachedTag: '本地快取',
+    freshTag: '即時評估',
+    tagProxy: '代理 IP',
+    tagVPN: 'VPN 出口',
+    tagDatacenter: '機房資料中心',
+    tagTor: 'Tor 出口',
+    tagClean: '未命中高危特徵',
+    asnLabel: 'ASN',
+    ispLabel: '營運商',
+    locationLabel: '位置',
+    sourceLabel: '資料來源',
+    copyIp: '點擊複製 IP',
+    copied: '已複製',
+  },
+}
+
+const EN_US: CustomMessages = {
+  nav: {
+    speedtest: 'Speed Test',
+    traffic: 'Traffic Stats',
+    connectivity: 'Connectivity',
+  },
+  status: {
+    connected: 'verge-toolbox engine connected',
+    connecting: 'Connecting to verge-toolbox engine...',
+    disconnected: 'verge-toolbox engine unavailable',
+    port: 'Local Port',
+    dataDir: 'Data Directory',
+    profile: 'Active Profile',
+    version: 'Engine Version',
+    refresh: 'Refresh',
+    stageHint:
+      'Stage 1 engine scaffold view. Full modules will be enabled in subsequent stages.',
+  },
+  speedtest: {
+    title: 'Speed Test',
+    subtitle: 'Bettbox multi-provider speed test engine (per-node dialer)',
+    plannedFeatures: 'Supports Apple / Cloudflare / Ookla, H1/H2/H3 (QUIC), and loaded latency.',
+    start: 'Start Test',
+    again: 'Run Again',
+    stop: 'Stop',
+    connecting: 'Connecting',
+    latencyPhase: 'Latency',
+    downloadPhase: 'Download',
+    uploadPhase: 'Upload',
+    donePhase: 'Completed',
+    download: 'Download',
+    upload: 'Upload',
+    peak: 'Peak',
+    average: 'Avg',
+    downloadPeak: 'Download Peak',
+    uploadPeak: 'Upload Peak',
+    outboundDefaultSelectedFmt: 'Follow Rule (Selector)',
+    latency: 'Idle Latency',
+    jitter: 'Jitter',
+    loadedLatency: 'Loaded Latency',
+    rpmAndTraffic: 'RPM / Traffic',
+    outboundLabel: 'Outbound',
+    outboundDefault: 'Rule / Default',
+    outboundDirect: 'Direct (DIRECT)',
+    outboundSelectTitle: 'Select Outbound Node',
+    outboundSearchPlaceholder: 'Search proxy groups or nodes...',
+    quickOutboundsLabel: 'Quick Outbounds',
+    outboundNoMatch: 'No matching groups or nodes',
+    groupsLabel: 'Proxy Groups',
+    nodesLabel: 'Nodes',
+    coreStoppedTip: 'Core stopped · testing directly',
+    providerLabel: 'Provider',
+    protocolLabel: 'Protocol',
+    durationLabel: 'Duration',
+    multiThread: 'Multi-thread testing',
+    multiThreadDesc: 'Use 8 concurrent streams for full bandwidth saturation',
+    settingsTitle: 'Speed Test Settings',
+    historyTitle: 'Speed Test History',
+    historyEmpty: 'No speed test records yet',
+    clearHistory: 'Clear History',
+    clearHistoryConfirm: 'Delete all saved speed test records?',
+    serverSelectTitle: 'Ookla Server',
+    serverAuto: 'Auto-select lowest latency server',
+    serverSearchPlaceholder: 'Filter by city or sponsor...',
+    serverRefresh: 'Refresh & Ping',
+    liveCurveTitle: 'Live Throughput Curve',
+    fallbackHint: 'Protocol downgraded',
+    errRejected: 'Request blocked by REJECT rule. Choose another outbound and retry.',
+    errBlocked: 'Speed test blocked or unavailable on this outbound. Try another provider or node.',
+    errTimeout: 'Connection to speed test server timed out.',
+    errUnavailable: 'Unable to reach speed test server or dial node.',
+    errCancelled: 'Speed test cancelled.',
+    credit: 'Powered by public endpoints from Apple, Cloudflare, and Speedtest by Ookla.',
+    close: 'Close',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    secondsFmt: 's',
+    threadsFmt: 'streams',
+  },
+  traffic: {
+    title: 'Traffic Stats',
+    subtitle: 'Bettbox long-term persistent traffic analytics',
+    plannedFeatures:
+      'Daily persistent traffic breakdown across domains, processes, nodes, profiles, and rules.',
+    day: 'Day',
+    week: 'Week',
+    month: 'Month',
+    today: 'Today',
+    upload: 'Upload',
+    download: 'Download',
+    total: 'Total',
+    proxyTraffic: 'Proxy',
+    directTraffic: 'Direct',
+    trendTitle: 'Traffic Trend',
+    trendHourly: '24-Hour Distribution',
+    trendDaily: 'Daily Breakdown',
+    trendClickHint: 'Click a bar to inspect that day',
+    rankTitle: 'Top Breakdown',
+    searchPlaceholder: 'Filter by domain, process, node, profile, or rule...',
+    hosts: 'Domains',
+    processes: 'Processes',
+    nodes: 'Nodes',
+    profiles: 'Profiles',
+    rules: 'Rules',
+    hits: 'hits',
+    totalHits: 'Total rule hits',
+    peakLabel: 'Peak',
+    emptyData: 'No traffic recorded in this period',
+    disabledTip: 'Traffic statistics collection is disabled. Enable it to start recording.',
+    enableNow: 'Enable',
+    sinceLabel: 'Recorded since',
+    hostDetailTitle: 'Domain Details',
+    subdomains: 'Subdomains',
+    noSubdomains: 'No subdomain breakdown available',
+    settingsTitle: 'Traffic Statistics Settings',
+    enableStats: 'Enable persistent traffic stats',
+    enableStatsDesc: 'Continuously collect connections and persist daily compressed snapshots',
+    enableDetail: 'Record detailed breakdowns',
+    enableDetailDesc: 'Track domains (with subdomains), processes, nodes, profiles, and rules',
+    retentionLabel: 'History retention',
+    retentionPermanent: 'Keep forever',
+    retentionDaysFmt: 'days',
+    storageDir: 'Storage directory',
+    storageDays: 'Days stored',
+    storageSize: 'Disk usage',
+    wsConnected: 'Collector stream connected',
+    wsDisconnected: 'Waiting for Mihomo core',
+    flushNow: 'Flush to disk',
+    flushDone: 'Flushed to disk',
+    clearAll: 'Clear all history',
+    clearConfirmTitle: 'Clear all traffic history?',
+    clearConfirmDesc: 'This permanently deletes all saved daily traffic files on disk.',
+    cancel: 'Cancel',
+    confirm: 'Clear',
+    close: 'Close',
+    liveBadge: 'Live',
+    unknownProfile: 'Default',
+  },
+  connectivity: {
+    title: 'Connectivity Test',
+    subtitle: 'Single-node and batch multi-node streaming / AI / site tester',
+    plannedFeatures: 'Test selected nodes concurrently without switching global proxy.',
+    singleTab: 'Single Node',
+    batchTab: 'Batch Matrix',
+    startCheck: 'Check All',
+    stopCheck: 'Stop',
+    retestOne: 'Click to retest',
+    allCategories: 'All',
+    catAI: 'AI',
+    catStreaming: 'Streaming',
+    catService: 'Services',
+    catCNHK: 'CN / HK / TW',
+    statusPending: 'Pending',
+    statusUnlocked: 'Unlocked',
+    statusOriginals: 'Originals',
+    statusRestricted: 'Restricted',
+    statusUnsupported: 'Unsupported',
+    statusFailed: 'Failed',
+    batchSetupBtn: 'Select Nodes & Platforms',
+    batchStartBtn: 'Run Batch',
+    batchOnlyUnlocked: 'Show nodes with unlocked items only',
+    batchEmpty: 'Select nodes and platforms, then click Run Batch.',
+    batchSelectTitle: 'Configure Batch Test',
+    batchNodesLabel: 'Nodes',
+    batchPlatformsLabel: 'Platforms',
+    batchSelectGroup: 'By Group',
+    batchSelectAll: 'Select All',
+    batchClearAll: 'Clear',
+    batchSearchPlaceholder: 'Search nodes, protocols, or groups...',
+    batchOnlySelected: 'Selected only',
+    batchNoMatchingNodes: 'No matching nodes',
+    batchNoNodes: 'No available nodes',
+    batchSelectedNodesUnit: 'nodes',
+    batchSelectedPlatformsUnit: 'platforms',
+    batchNodeCol: 'Node',
+    passRate: 'Pass Rate',
+    passedCount: 'Passed',
+    totalPassed: 'Total Passed',
+    sortBy: 'Sort by',
+    sortDefault: 'Default',
+    sortName: 'Node Name',
+    sortLatency: 'Latency',
+    sortStatus: 'Passed First',
+    sortDesc: 'Best first',
+    sortAsc: 'Worst first',
+    sortReset: 'Reset',
+    sortMultiHint: 'Click platforms in order for multi-column priority sorting',
+    sortByPlatformsToggle: 'Multi-platform sort',
+    latencyLabel: 'Latency',
+    summaryTitle: 'Result Summary',
+    close: 'Close',
+    confirm: 'Apply',
+  },
+  ipRisk: {
+    badgeReady: 'IP Risk Engine Ready',
+    badgePending: 'IP Risk Engine Standby',
+    hint: 'Integrated Bettbox IP risk scoring, privacy mask, and 24h local cache',
+    title: 'Exit IP & Risk Detection',
+    refresh: 'Refresh IP & Risk',
+    privacyToggle: 'Privacy Mask',
+    protectedMode: 'Protected Mode',
+    riskScore: 'Fraud Score',
+    riskChecking: 'Evaluating...',
+    riskUnavailable: 'Risk unavailable',
+    riskLow: 'Low Risk',
+    riskMedium: 'Medium Risk',
+    riskHigh: 'High Risk',
+    riskVeryHigh: 'Very High Risk',
+    riskAlertEnable: 'Auto-check IP risk',
+    riskDetailTitle: 'IP Risk Details (Scamalytics)',
+    forceRecheck: 'Force Recheck',
+    cachedTag: 'Cached',
+    freshTag: 'Live',
+    tagProxy: 'Proxy',
+    tagVPN: 'VPN',
+    tagDatacenter: 'Datacenter',
+    tagTor: 'Tor Exit',
+    tagClean: 'No high-risk flags',
+    asnLabel: 'ASN',
+    ispLabel: 'ISP',
+    locationLabel: 'Location',
+    sourceLabel: 'Source',
+    copyIp: 'Click to copy IP',
+    copied: 'Copied',
+  },
+}
+
+const CATALOGS: Record<string, CustomMessages> = {
+  zh: ZH_CN,
+  zhtw: ZH_TW,
+  en: EN_US,
+}
+
+export function resolveCustomMessages(language?: string): CustomMessages {
+  const normalized = (language ?? '').toLowerCase()
+  if (normalized.startsWith('zh-tw') || normalized === 'zhtw' || normalized.startsWith('zh-hk')) {
+    return ZH_TW
+  }
+  if (normalized.startsWith('zh')) {
+    return ZH_CN
+  }
+  return CATALOGS[normalized] ?? EN_US
+}
+
+export function applyCustomTranslations(i18n: I18nInstance, language?: string) {
+  const targetLang = language || i18n.language || 'zh'
+  const msg = resolveCustomMessages(targetLang)
+  i18n.addResourceBundle(
+    targetLang,
+    'translation',
+    {
+      custom: {
+        nav: msg.nav,
+      },
+      layout: {
+        components: {
+          navigation: {
+            tabs: {
+              unlock: msg.nav.connectivity,
+            },
+          },
+        },
+      },
+    },
+    true,
+    true,
+  )
+}
+
+export function useCustomMessages(): CustomMessages {
+  const { i18n } = useTranslation()
+  return resolveCustomMessages(i18n.language)
+}

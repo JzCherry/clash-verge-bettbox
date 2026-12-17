@@ -1,0 +1,248 @@
+name: Build Clash Verge Rev (Bettbox Enhanced)
+
+on:
+  workflow_dispatch:
+    inputs:
+      verge_tag:
+        description: 'Clash Verge Rev release tag (leave empty for latest)'
+        required: false
+        default: ''
+      force_rebuild:
+        description: 'Force rebuild even if target release tag already exists'
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - 'VERSION'
+      - 'overlay/**'
+      - 'toolbox-core/**'
+      - 'scripts/**'
+      - '.github/workflows/build-verge.yml'
+  schedule:
+    # 每 6 小时自动检测上游 Clash Verge Rev 是否有新 Release
+    - cron: '0 */6 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-verge-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    name: Check Upstream & Version
+    runs-on: ubuntu-latest
+    outputs:
+      verge_tag: ${{ steps.check.outputs.verge_tag }}
+      custom_version: ${{ steps.check.outputs.custom_version }}
+      release_tag: ${{ steps.check.outputs.release_tag }}
+      release_exists: ${{ steps.check.outputs.release_exists }}
+      should_build: ${{ steps.check.outputs.should_build }}
+
+    steps:
+      - name: Checkout overlay repository
+        uses: actions/checkout@v4
+
+      - name: Resolve upstream tag and check existing release
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          CUSTOM_VERSION=$(tr -d '\r\n ' < VERSION)
+          if [ -z "$CUSTOM_VERSION" ]; then
+            echo "::error::VERSION file is empty."
+            exit 1
+          fi
+
+          VERGE_TAG="${{ inputs.verge_tag }}"
+          VERGE_TAG=$(echo "$VERGE_TAG" | xargs)
+          if [ -z "$VERGE_TAG" ]; then
+            VERGE_TAG=$(gh api repos/clash-verge-rev/clash-verge-rev/releases/latest --jq .tag_name)
+          fi
+          if [ -z "$VERGE_TAG" ]; then
+            echo "::error::Failed to resolve upstream clash-verge-rev release tag."
+            exit 1
+          fi
+
+          RELEASE_TAG="${VERGE_TAG}-bettbox.${CUSTOM_VERSION}"
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            RELEASE_EXISTS=true
+          else
+            RELEASE_EXISTS=false
+          fi
+
+          if [ "$RELEASE_EXISTS" = "false" ] || [ "${{ inputs.force_rebuild }}" = "true" ]; then
+            SHOULD_BUILD=true
+          else
+            SHOULD_BUILD=false
+          fi
+
+          {
+            echo "verge_tag=$VERGE_TAG"
+            echo "custom_version=$CUSTOM_VERSION"
+            echo "release_tag=$RELEASE_TAG"
+            echo "release_exists=$RELEASE_EXISTS"
+            echo "should_build=$SHOULD_BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Upstream tag:   $VERGE_TAG"
+          echo "Custom version: $CUSTOM_VERSION"
+          echo "Release tag:    $RELEASE_TAG"
+          echo "Release exists: $RELEASE_EXISTS"
+          echo "Should build:   $SHOULD_BUILD"
+
+  build-windows:
+    name: Build Windows x64 Installer
+    needs: check-upstream
+    if: needs.check-upstream.outputs.should_build == 'true'
+    runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      HUSKY: 0
+
+    steps:
+      - name: Checkout overlay repository
+        uses: actions/checkout@v4
+
+      - name: Shallow clone Clash Verge Rev (${{ needs.check-upstream.outputs.verge_tag }})
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.check-upstream.outputs.verge_tag }}"
+          git clone --depth 1 --branch $tag https://github.com/clash-verge-rev/clash-verge-rev.git upstream/clash-verge-rev
+
+      - name: Resolve upstream pnpm version
+        id: resolve_pm
+        shell: pwsh
+        run: |
+          $pkg = Get-Content upstream/clash-verge-rev/package.json -Raw | ConvertFrom-Json
+          $pm = if ($pkg.packageManager -match '^pnpm@(.+)$') { $Matches[1] } else { '12.29.0' }
+          "pnpm_version=$pm" >> $env:GITHUB_OUTPUT
+          Write-Host "Using upstream pnpm version: $pm"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ steps.resolve_pm.outputs.pnpm_version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+          cache-dependency-path: upstream/clash-verge-rev/pnpm-lock.yaml
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: toolbox-core/go.mod
+          cache-dependency-path: toolbox-core/go.sum
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            upstream/clash-verge-rev -> target
+          shared-key: verge-win-x64
+
+      - name: Build verge-toolbox Sidecar & apply overlay hooks
+        run: node scripts/apply-patch.mjs
+
+      - name: Install frontend dependencies
+        working-directory: upstream/clash-verge-rev
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Clash Verge prebuild
+        working-directory: upstream/clash-verge-rev
+        run: pnpm prebuild x86_64-pc-windows-msvc
+
+      - name: Build Tauri Windows installer
+        working-directory: upstream/clash-verge-rev
+        run: pnpm build
+
+      - name: Collect release assets & SHA256 checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $searchDirs = @(
+            "upstream/clash-verge-rev/target/release/bundle/nsis",
+            "upstream/clash-verge-rev/target/release/bundle/msi",
+            "upstream/clash-verge-rev/src-tauri/target/release/bundle/nsis",
+            "upstream/clash-verge-rev/src-tauri/target/release/bundle/msi"
+          )
+          $found = @()
+          foreach ($dir in $searchDirs) {
+            if (Test-Path $dir) {
+              $items = Get-ChildItem -Path $dir -File | Where-Object { $_.Extension -in '.exe', '.msi' }
+              foreach ($item in $items) {
+                Copy-Item -Path $item.FullName -Destination release-assets/ -Force
+                $found += $item.Name
+              }
+            }
+          }
+          if ($found.Count -eq 0) {
+            Write-Error "No installer artifacts (.exe/.msi) found under bundle directories."
+            exit 1
+          }
+          $sums = Get-ChildItem -Path release-assets -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $sums | Set-Content -Path release-assets/SHA256SUMS.txt -Encoding UTF8
+          Write-Host "Collected assets:"
+          Get-ChildItem release-assets | Format-Table Name, Length -AutoSize
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clash-Verge-${{ needs.check-upstream.outputs.release_tag }}-win-x64
+          path: release-assets/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $vergeTag = "${{ needs.check-upstream.outputs.verge_tag }}"
+          $customVer = "${{ needs.check-upstream.outputs.custom_version }}"
+          $releaseTag = "${{ needs.check-upstream.outputs.release_tag }}"
+          $checksums = Get-Content release-assets/SHA256SUMS.txt -Raw
+
+          $notes = @"
+          ## Clash Verge Rev (Bettbox Enhanced) ``$releaseTag``
+
+          - **Upstream Clash Verge Rev**: [$vergeTag](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/$vergeTag)
+          - **verge-toolbox Version**: ``v$customVer``
+          - **Platform**: Windows x64 (NSIS)
+
+          ### SHA256 Checksums
+          ``````text
+          $($checksums.Trim())
+          ``````
+          "@
+          $notes | Set-Content -Path release-notes.md -Encoding UTF8
+
+          $assets = Get-ChildItem -Path release-assets -File | ForEach-Object { $_.FullName }
+          $exists = $false
+          try {
+            gh release view $releaseTag --repo "${{ github.repository }}" 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {}
+
+          if ($exists) {
+            gh release upload $releaseTag @assets --clobber --repo "${{ github.repository }}"
+            gh release edit $releaseTag --title "Clash Verge Rev $releaseTag" --notes-file release-notes.md --repo "${{ github.repository }}"
+          } else {
+            gh release create $releaseTag @assets --title "Clash Verge Rev $releaseTag" --notes-file release-notes.md --latest --repo "${{ github.repository }}"
+          }

@@ -1,0 +1,18 @@
+# 上游与参考仓库（由本地浅克隆或 CI 拉取）
+upstream/
+.reference/
+
+# 构建输出与临时文件
+dist/
+toolbox-core/bin/
+node_modules/
+*.exe
+*.log
+.DS_Store
+Thumbs.db
+
+# Syncthing 临时与冲突文件
+*.sync-conflict-*
+~syncthing~*
+.stfolder
+.stignore
