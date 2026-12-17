@@ -70,7 +70,7 @@ func main() {
 	proxyMgr.InitNetworkBypass(context.Background())
 	speedSvc := speedtest.NewService(resolvedDataDir, proxyMgr)
 	ipRiskSvc := iprisk.NewService(resolvedDataDir, proxyMgr)
-	connSvc := connectivity.NewService(proxyMgr)
+	connSvc := connectivity.NewService(resolvedDataDir, proxyMgr)
 	iconSvc := icons.NewService(resolvedDataDir, proxyMgr)
 
 	flushAll := func() {

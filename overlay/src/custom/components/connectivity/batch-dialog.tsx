@@ -627,7 +627,7 @@ const BatchSetupDialogBody = ({
                     }}
                   >
                     <Stack direction="row" spacing={0.875} sx={{ alignItems: 'center', minWidth: 0 }}>
-                      <PlatformIcon platformId={p.id} size={18} />
+                      <PlatformIcon platformId={p.id} url={p.url} size={18} />
                       <Typography
                         variant="body2"
                         noWrap

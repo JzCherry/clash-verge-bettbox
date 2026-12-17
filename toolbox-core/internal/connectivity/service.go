@@ -20,8 +20,12 @@ const (
 // Service 管理单节点与多节点批量连通性测试及 SSE 状态广播。
 type Service struct {
 	proxyMgr *nodeproxy.Manager
+	store    *Store
 	catalog  []platformDef
 	byID     map[string]platformDef
+
+	targetsMu sync.RWMutex
+	targets   []PlatformMeta
 
 	singleMu     sync.Mutex
 	singleCancel context.CancelFunc
@@ -39,16 +43,20 @@ type Service struct {
 }
 
 // NewService 创建连通性测试服务。
-func NewService(proxyMgr *nodeproxy.Manager) *Service {
+func NewService(dataDir string, proxyMgr *nodeproxy.Manager) *Service {
 	cat := platformCatalog()
 	byID := make(map[string]platformDef, len(cat))
 	for _, def := range cat {
 		byID[def.meta.ID] = def
 	}
+	store := NewStore(dataDir)
+	targets := store.Load(cat, byID)
 	return &Service{
 		proxyMgr:   proxyMgr,
+		store:      store,
 		catalog:    cat,
 		byID:       byID,
+		targets:    targets,
 		singleSubs: map[uint64]chan SingleState{},
 		batchSubs:  map[uint64]chan BatchState{},
 		singleState: SingleState{
@@ -61,32 +69,108 @@ func NewService(proxyMgr *nodeproxy.Manager) *Service {
 	}
 }
 
-// Platforms 返回全部受支持平台的元数据清单。
+// Platforms 返回当前配置的全部测试目标清单（含开关与排序信息）。
 func (s *Service) Platforms() []PlatformMeta {
-	out := make([]PlatformMeta, len(s.catalog))
-	for i, def := range s.catalog {
-		out[i] = def.meta
+	s.targetsMu.RLock()
+	defer s.targetsMu.RUnlock()
+	return slices.Clone(s.targets)
+}
+
+// SavePlatforms 校验并持久化保存新的目标配置列表。
+func (s *Service) SavePlatforms(next []PlatformMeta) ([]PlatformMeta, error) {
+	saved, err := s.store.Save(next, s.byID)
+	if err != nil {
+		return nil, err
 	}
-	return out
+	s.targetsMu.Lock()
+	s.targets = slices.Clone(saved)
+	s.targetsMu.Unlock()
+	return slices.Clone(saved), nil
+}
+
+// ResetPlatforms 一键恢复为默认内置测试目标清单。
+func (s *Service) ResetPlatforms() ([]PlatformMeta, error) {
+	reset, err := s.store.Reset(s.catalog, s.byID)
+	if err != nil {
+		return nil, err
+	}
+	s.targetsMu.Lock()
+	s.targets = slices.Clone(reset)
+	s.targetsMu.Unlock()
+	return slices.Clone(reset), nil
+}
+
+func (s *Service) buildDef(meta PlatformMeta) (platformDef, bool) {
+	if meta.Builtin {
+		def, ok := s.byID[meta.ID]
+		if !ok {
+			return platformDef{}, false
+		}
+		customMeta := meta
+		origChecker := def.checker
+		return platformDef{
+			meta: customMeta,
+			checker: func(ctx context.Context, client *http.Client) PlatformResult {
+				res := origChecker(ctx, client)
+				res.Name = customMeta.Name
+				res.Category = customMeta.Category
+				return res
+			},
+		}, true
+	}
+	if meta.URL == "" {
+		return platformDef{}, false
+	}
+	customMeta := meta
+	targetURL := meta.URL
+	return platformDef{
+		meta: customMeta,
+		checker: func(ctx context.Context, client *http.Client) PlatformResult {
+			return checkSimpleHTTP(ctx, client, customMeta, targetURL)
+		},
+	}, true
 }
 
 func (s *Service) resolvePlatforms(ids []string) []platformDef {
+	s.targetsMu.RLock()
+	curTargets := slices.Clone(s.targets)
+	s.targetsMu.RUnlock()
+
 	if len(ids) == 0 {
-		return slices.Clone(s.catalog)
+		selected := make([]platformDef, 0, len(curTargets))
+		for _, meta := range curTargets {
+			if !meta.Enabled {
+				continue
+			}
+			if def, ok := s.buildDef(meta); ok {
+				selected = append(selected, def)
+			}
+		}
+		return selected
 	}
+
+	targetByID := make(map[string]PlatformMeta, len(curTargets))
+	for _, meta := range curTargets {
+		targetByID[meta.ID] = meta
+	}
+
 	seen := map[string]bool{}
-	var selected []platformDef
+	selected := make([]platformDef, 0, len(ids))
 	for _, id := range ids {
 		if seen[id] {
 			continue
+		}
+		if meta, ok := targetByID[id]; ok {
+			if def, valid := s.buildDef(meta); valid {
+				seen[id] = true
+				selected = append(selected, def)
+				continue
+			}
 		}
 		if def, ok := s.byID[id]; ok {
 			seen[id] = true
 			selected = append(selected, def)
 		}
-	}
-	if len(selected) == 0 {
-		return slices.Clone(s.catalog)
 	}
 	return selected
 }
@@ -212,7 +296,7 @@ func (s *Service) StartSingle(req SingleRunRequest) SingleState {
 	s.singleCancel = cancel
 	st := SingleState{
 		RunID:   runID,
-		Running: true,
+		Running: len(defs) > 0,
 		Proxy:   req.Proxy,
 		Total:   len(defs),
 		Results: initialResults,
@@ -221,6 +305,11 @@ func (s *Service) StartSingle(req SingleRunRequest) SingleState {
 	s.singleMu.Unlock()
 
 	s.broadcastSingle(st)
+
+	if len(defs) == 0 {
+		cancel()
+		return cloneSingleState(st)
+	}
 
 	go func() {
 		defer cancel()
@@ -381,7 +470,7 @@ func (s *Service) StartBatch(req BatchRunRequest) BatchState {
 	s.batchCancel = cancel
 	st := BatchState{
 		RunID:      runID,
-		Running:    len(rows) > 0,
+		Running:    len(rows) > 0 && len(defs) > 0,
 		TotalNodes: len(rows),
 		Platforms:  platformIDs,
 		Rows:       rows,
@@ -391,7 +480,7 @@ func (s *Service) StartBatch(req BatchRunRequest) BatchState {
 
 	s.broadcastBatch(st)
 
-	if len(rows) == 0 {
+	if len(rows) == 0 || len(defs) == 0 {
 		cancel()
 		return cloneBatchState(st)
 	}

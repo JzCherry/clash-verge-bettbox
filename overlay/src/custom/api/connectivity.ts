@@ -13,6 +13,9 @@ export interface PlatformMeta {
   id: string
   name: string
   category: PlatformCategory
+  enabled: boolean
+  builtin: boolean
+  url?: string
 }
 
 export interface PlatformResult {
@@ -59,6 +62,33 @@ export async function fetchConnectivityPlatforms(): Promise<{
 }> {
   return toolboxFetchJson<{ ok: boolean; platforms: PlatformMeta[] }>(
     '/api/connectivity/platforms',
+  )
+}
+
+export async function saveConnectivityPlatforms(platforms: PlatformMeta[]): Promise<{
+  ok: boolean
+  platforms: PlatformMeta[]
+  error?: string
+}> {
+  return toolboxFetchJson<{ ok: boolean; platforms: PlatformMeta[]; error?: string }>(
+    '/api/connectivity/platforms',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ platforms }),
+    },
+  )
+}
+
+export async function resetConnectivityPlatforms(): Promise<{
+  ok: boolean
+  platforms: PlatformMeta[]
+  error?: string
+}> {
+  return toolboxFetchJson<{ ok: boolean; platforms: PlatformMeta[]; error?: string }>(
+    '/api/connectivity/platforms/reset',
+    {
+      method: 'POST',
+    },
   )
 }
 

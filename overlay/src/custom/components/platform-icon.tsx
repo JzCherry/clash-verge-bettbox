@@ -1,6 +1,8 @@
 import { LanguageOutlined } from '@mui/icons-material'
 import { Box } from '@mui/material'
-import type { ComponentType, SVGProps } from 'react'
+import { type ComponentType, type SVGProps, useEffect, useState } from 'react'
+
+import { getToolboxInfo } from '@/custom/api/toolbox'
 
 import AppleIcon from '@/custom/assets/platforms/Apple.svg?react'
 import BilibiliUrl from '@/custom/assets/platforms/Bilibili.svg'
@@ -50,10 +52,52 @@ const COLOR_ICON_URLS: Record<string, string> = {
 interface PlatformIconProps {
   platformId: string
   size?: number
+  url?: string
 }
 
-export const PlatformIcon = ({ platformId, size = 20 }: PlatformIconProps) => {
+let cachedToolboxBase: { baseUrl: string; token: string } | null = null
+
+function extractHostname(rawUrl?: string): string {
+  if (!rawUrl) return ''
+  try {
+    const normalized = rawUrl.includes('://') ? rawUrl : `https://${rawUrl}`
+    return new URL(normalized).hostname
+  } catch {
+    return ''
+  }
+}
+
+export const PlatformIcon = ({ platformId, size = 20, url: targetUrl }: PlatformIconProps) => {
+  const [base, setBase] = useState(cachedToolboxBase)
+  const [iconFailed, setIconFailed] = useState(false)
+
   const MonoSvg = MONO_ICONS[platformId]
+  const colorUrl = COLOR_ICON_URLS[platformId]
+  const hostname = !MonoSvg && !colorUrl ? extractHostname(targetUrl) : ''
+
+  useEffect(() => {
+    setIconFailed(false)
+  }, [hostname])
+
+  useEffect(() => {
+    if (!hostname || base) return
+    let active = true
+    void getToolboxInfo()
+      .then((info) => {
+        if (active && info.running && info.port) {
+          cachedToolboxBase = {
+            baseUrl: `http://127.0.0.1:${info.port}`,
+            token: info.token,
+          }
+          setBase(cachedToolboxBase)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [hostname, base])
+
   if (MonoSvg) {
     return (
       <Box
@@ -73,17 +117,36 @@ export const PlatformIcon = ({ platformId, size = 20 }: PlatformIconProps) => {
     )
   }
 
-  const url = COLOR_ICON_URLS[platformId]
-  if (url) {
+  if (colorUrl) {
     return (
       <Box
         component="img"
-        src={url}
+        src={colorUrl}
         alt={platformId}
         sx={{
           width: size,
           height: size,
           objectFit: 'contain',
+          display: 'block',
+          flexShrink: 0,
+        }}
+      />
+    )
+  }
+
+  if (hostname && base && !iconFailed) {
+    const src = `${base.baseUrl}/api/icons/site?domain=${encodeURIComponent(hostname)}&token=${encodeURIComponent(base.token)}`
+    return (
+      <Box
+        component="img"
+        src={src}
+        alt={platformId}
+        onError={() => setIconFailed(true)}
+        sx={{
+          width: size,
+          height: size,
+          objectFit: 'contain',
+          borderRadius: 0.5,
           display: 'block',
           flexShrink: 0,
         }}

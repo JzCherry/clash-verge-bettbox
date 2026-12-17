@@ -10,6 +10,7 @@ import {
   SettingsOutlined,
   SortOutlined,
   StopRounded,
+  TuneOutlined,
 } from '@mui/icons-material'
 import {
   Alert,
@@ -58,6 +59,7 @@ import {
 } from '@/custom/api/connectivity'
 import { type OutboundsSnapshot, fetchOutbounds } from '@/custom/api/speedtest'
 import { BatchSetupDialog } from '@/custom/components/connectivity/batch-dialog'
+import { TargetsManageDialog } from '@/custom/components/connectivity/targets-dialog'
 import { FlagEmoji } from '@/custom/components/flag-icon'
 import { PlatformIcon } from '@/custom/components/platform-icon'
 import { OutboundPickerDialog } from '@/custom/components/speedtest/outbound-picker'
@@ -154,6 +156,7 @@ export const ConnectivityPage = () => {
   const [selectedProxy, setSelectedProxy] = useState('')
   const [outbounds, setOutbounds] = useState<OutboundsSnapshot | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [targetsManageOpen, setTargetsManageOpen] = useState(false)
 
   const [singleState, setSingleState] = useState<SingleConnectivityState>({
     run_id: 0,
@@ -188,6 +191,17 @@ export const ConnectivityPage = () => {
       .catch(() => {})
   }, [])
 
+  const syncBatchPlatforms = useCallback((nextAll: PlatformMeta[]) => {
+    const enabledIds = nextAll.filter((p) => p.enabled).map((p) => p.id)
+    const enabledSet = new Set(enabledIds)
+    setBatchPlatforms((prev) => {
+      const filtered = prev.filter((id) => enabledSet.has(id))
+      if (filtered.length > 0) return filtered
+      const fallback = DEFAULT_BATCH_PLATFORMS.filter((id) => enabledSet.has(id))
+      return fallback.length > 0 ? fallback : enabledIds.slice(0, 6)
+    })
+  }, [])
+
   useEffect(() => {
     let active = true
     void Promise.all([
@@ -198,7 +212,9 @@ export const ConnectivityPage = () => {
     ])
       .then(([platRes, singleRes, batchRes, outboundsRes]) => {
         if (!active) return
-        setPlatforms(platRes.platforms ?? [])
+        const list = platRes.platforms ?? []
+        setPlatforms(list)
+        syncBatchPlatforms(list)
         setSingleState(singleRes)
         setBatchState(batchRes)
         setOutbounds(outboundsRes)
@@ -219,7 +235,7 @@ export const ConnectivityPage = () => {
       unsubSingle()
       unsubBatch()
     }
-  }, [])
+  }, [syncBatchPlatforms])
 
   // 当批量测试平台集合变化时，过滤出当前有效的排序字段
   const activeSortPlatforms = useMemo(() => {
@@ -235,9 +251,21 @@ export const ConnectivityPage = () => {
     return map
   }, [singleState.results])
 
+  const enabledPlatforms = useMemo(() => platforms.filter((p) => p.enabled), [platforms])
+
+  const platformByID = useMemo(() => {
+    const m = new Map<string, PlatformMeta>()
+    for (const p of platforms) {
+      m.set(p.id, p)
+    }
+    return m
+  }, [platforms])
+
   const visiblePlatforms = useMemo(() => {
     const base =
-      category === 'all' ? platforms : platforms.filter((p) => p.category === category)
+      category === 'all'
+        ? enabledPlatforms
+        : enabledPlatforms.filter((p) => p.category === category)
     if (singleSort === 'default') return base
     const copy = [...base]
     copy.sort((a, b) => {
@@ -256,7 +284,7 @@ export const ConnectivityPage = () => {
       return statusScore(rb) - statusScore(ra)
     })
     return copy
-  }, [platforms, category, singleSort, singleResultsByID])
+  }, [enabledPlatforms, category, singleSort, singleResultsByID])
 
   const singleSummary = useMemo(() => {
     let tested = 0
@@ -267,7 +295,7 @@ export const ConnectivityPage = () => {
       service: { passed: 0, tested: 0, total: 0 },
       cn_hk: { passed: 0, tested: 0, total: 0 },
     }
-    for (const p of platforms) {
+    for (const p of enabledPlatforms) {
       byCat[p.category].total++
       const r = singleResultsByID.get(p.id)
       if (r && r.status !== 'pending') {
@@ -280,8 +308,8 @@ export const ConnectivityPage = () => {
       }
     }
     const rate = tested > 0 ? Math.round((passed / tested) * 100) : 0
-    return { tested, passed, total: platforms.length, rate, byCat }
-  }, [platforms, singleResultsByID])
+    return { tested, passed, total: enabledPlatforms.length, rate, byCat }
+  }, [enabledPlatforms, singleResultsByID])
 
   const handleSingleStartOrStop = async () => {
     setErrMsg(null)
@@ -536,10 +564,26 @@ export const ConnectivityPage = () => {
       <Stack spacing={2} sx={{ pb: 2 }}>
         {errMsg && <Alert severity="error">{errMsg}</Alert>}
 
-        <Tabs value={mode} onChange={(_e, next: ModeTab) => setMode(next)}>
-          <Tab value="single" label={msg.connectivity.singleTab} />
-          <Tab value="batch" label={msg.connectivity.batchTab} />
-        </Tabs>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}
+        >
+          <Tabs value={mode} onChange={(_e, next: ModeTab) => setMode(next)}>
+            <Tab value="single" label={msg.connectivity.singleTab} />
+            <Tab value="batch" label={msg.connectivity.batchTab} />
+          </Tabs>
+
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<TuneOutlined />}
+            disabled={singleState.running || batchState.running}
+            onClick={() => setTargetsManageOpen(true)}
+          >
+            {msg.connectivity.manageTargetsBtn} ({enabledPlatforms.length}/{platforms.length})
+          </Button>
+        </Stack>
 
         {mode === 'single' ? (
           <Stack spacing={2}>
@@ -564,6 +608,7 @@ export const ConnectivityPage = () => {
                   <Button
                     variant="contained"
                     color={singleState.running ? 'error' : 'primary'}
+                    disabled={!singleState.running && visiblePlatforms.length === 0}
                     startIcon={singleState.running ? <StopRounded /> : <PlayArrowRounded />}
                     onClick={() => void handleSingleStartOrStop()}
                   >
@@ -662,6 +707,18 @@ export const ConnectivityPage = () => {
               />
             )}
 
+            {enabledPlatforms.length === 0 ? (
+              <Alert
+                severity="info"
+                action={
+                  <Button size="small" onClick={() => setTargetsManageOpen(true)}>
+                    {msg.connectivity.manageTargetsBtn}
+                  </Button>
+                }
+              >
+                {msg.connectivity.manageTargetsNoEnabledTip}
+              </Alert>
+            ) : (
             <Box
               sx={{
                 display: 'grid',
@@ -723,7 +780,7 @@ export const ConnectivityPage = () => {
                                 color: 'text.primary',
                               }}
                             >
-                              <PlatformIcon platformId={plat.id} size={20} />
+                              <PlatformIcon platformId={plat.id} url={plat.url} size={20} />
                             </Box>
                             <Typography
                               variant="subtitle2"
@@ -790,6 +847,7 @@ export const ConnectivityPage = () => {
                 )
               })}
             </Box>
+            )}
           </Stack>
         ) : (
           <Stack spacing={2}>
@@ -953,7 +1011,7 @@ export const ConnectivityPage = () => {
                                     component="span"
                                     sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6 }}
                                   >
-                                    <PlatformIcon platformId={pid} size={15} />
+                                    <PlatformIcon platformId={pid} url={platformByID.get(pid)?.url} size={15} />
                                     {selected && (
                                       <Box
                                         component="span"
@@ -1069,7 +1127,7 @@ export const ConnectivityPage = () => {
                           >
                             <Stack spacing={0.25} sx={{ alignItems: 'center' }}>
                               <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                                <PlatformIcon platformId={pid} size={16} />
+                                <PlatformIcon platformId={pid} url={platformByID.get(pid)?.url} size={16} />
                                 <span>{platformNameByID.get(pid) ?? pid}</span>
                                 {active && (
                                   <Typography
@@ -1230,7 +1288,7 @@ export const ConnectivityPage = () => {
 
       <BatchSetupDialog
         open={batchSetupOpen}
-        platforms={platforms}
+        platforms={enabledPlatforms}
         selectedProxies={batchProxies}
         selectedPlatforms={batchPlatforms}
         onApply={(nextProxies, nextPlatIds) => {
@@ -1238,6 +1296,16 @@ export const ConnectivityPage = () => {
           setBatchPlatforms(nextPlatIds)
         }}
         onClose={() => setBatchSetupOpen(false)}
+      />
+
+      <TargetsManageDialog
+        open={targetsManageOpen}
+        platforms={platforms}
+        onSaved={(next) => {
+          setPlatforms(next)
+          syncBatchPlatforms(next)
+        }}
+        onClose={() => setTargetsManageOpen(false)}
       />
     </BasePage>
   )

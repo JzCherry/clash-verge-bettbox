@@ -19,6 +19,14 @@ type PlatformMeta struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Category string `json:"category"`
+	Enabled  bool   `json:"enabled"`
+	Builtin  bool   `json:"builtin"`
+	URL      string `json:"url,omitempty"`
+}
+
+// SavePlatformsRequest 表示保存目标列表的请求体。
+type SavePlatformsRequest struct {
+	Platforms []PlatformMeta `json:"platforms"`
 }
 
 // PlatformResult 描述某平台在某次检测中的结果。

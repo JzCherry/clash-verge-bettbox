@@ -64,10 +64,9 @@ var (
 	urlPayPal        = "https://www.paypal.com/"
 	urlBilibiliZone  = "https://api.bilibili.com/x/web-interface/zone"
 	urlBilibiliPlay  = "https://api.bilibili.com/pgc/player/web/playurl?avid=82846771&qn=0&type=&otype=json&ep_id=307247&fourk=1&fnver=0&fnval=16&module=bangumi"
-	urlBilibiliTW    = "https://api.bilibili.com/pgc/player/web/playurl?avid=18281381&cid=29892777&qn=0&type=&otype=json&ep_id=183799&fourk=1&fnver=0&fnval=16&module=bangumi"
-	urlIqiyi         = "https://www.iq.com/"
-	urlMyTvSuper     = "https://www.mytvsuper.com/api/auth/getSession/self/"
-	cfTraceTemplate  = "https://%s/cdn-cgi/trace"
+	urlBilibiliTW   = "https://api.bilibili.com/pgc/player/web/playurl?avid=18281381&cid=29892777&qn=0&type=&otype=json&ep_id=183799&fourk=1&fnver=0&fnval=16&module=bangumi"
+	urlIqiyi        = "https://www.iq.com/"
+	cfTraceTemplate = "https://%s/cdn-cgi/trace"
 )
 
 type checkerFunc func(ctx context.Context, client *http.Client) PlatformResult
@@ -86,7 +85,7 @@ func toSet(items ...string) map[string]bool {
 }
 
 func platformCatalog() []platformDef {
-	return []platformDef{
+	defs := []platformDef{
 		// AI
 		{
 			meta: PlatformMeta{ID: "openai", Name: "ChatGPT / OpenAI", Category: CategoryAI},
@@ -179,11 +178,12 @@ func platformCatalog() []platformDef {
 			meta:    PlatformMeta{ID: "iqiyi", Name: "iQIYI (国际版)", Category: CategoryCNHK},
 			checker: checkIqiyi,
 		},
-		{
-			meta:    PlatformMeta{ID: "mytvsuper", Name: "myTV SUPER", Category: CategoryCNHK},
-			checker: checkMyTvSuper,
-		},
 	}
+	for i := range defs {
+		defs[i].meta.Enabled = true
+		defs[i].meta.Builtin = true
+	}
+	return defs
 }
 
 func newResult(meta PlatformMeta, status, region, detail string, start time.Time) PlatformResult {
@@ -507,7 +507,7 @@ func checkSteam(ctx context.Context, client *http.Client) PlatformResult {
 func checkSimpleHTTP(ctx context.Context, client *http.Client, meta PlatformMeta, targetURL string) PlatformResult {
 	start := time.Now()
 	resp, _, err := doRequest(ctx, client, http.MethodHead, targetURL, true)
-	if err != nil {
+	if err != nil || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
 		// 部分站点禁止 HEAD，回退 GET
 		resp2, _, err2 := doRequest(ctx, client, http.MethodGet, targetURL, true)
 		if err2 != nil {
@@ -602,27 +602,6 @@ func checkIqiyi(ctx context.Context, client *http.Client) PlatformResult {
 		return newResult(meta, StatusUnlocked, region, "", start)
 	}
 	return newResult(meta, StatusUnsupported, region, "", start)
-}
-
-func checkMyTvSuper(ctx context.Context, client *http.Client) PlatformResult {
-	meta := PlatformMeta{ID: "mytvsuper", Name: "myTV SUPER", Category: CategoryCNHK}
-	start := time.Now()
-	resp, body, err := doRequest(ctx, client, http.MethodGet, urlMyTvSuper, true)
-	if err != nil {
-		return newResult(meta, StatusFailed, "", err.Error(), start)
-	}
-	var payload struct {
-		SupportedCountry bool   `json:"supported_country"`
-		CountryCode      string `json:"country_code"`
-	}
-	if resp.StatusCode == 200 && json.Unmarshal([]byte(body), &payload) == nil {
-		region := strings.ToUpper(payload.CountryCode)
-		if payload.SupportedCountry {
-			return newResult(meta, StatusUnlocked, region, "", start)
-		}
-		return newResult(meta, StatusUnsupported, region, "", start)
-	}
-	return newResult(meta, StatusUnsupported, "", "", start)
 }
 
 func normalizeAlpha3Region(code string) string {

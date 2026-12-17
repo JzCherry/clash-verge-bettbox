@@ -189,6 +189,32 @@ export interface CustomMessages {
     sortByPlatformsToggle: string
     latencyLabel: string
     summaryTitle: string
+    manageTargetsBtn: string
+    manageTargetsTitle: string
+    manageTargetsEnabledSummary: string
+    manageTargetsEnableAll: string
+    manageTargetsDisableAll: string
+    manageTargetsResetDefault: string
+    manageTargetsResetConfirm: string
+    manageTargetsAddBtn: string
+    manageTargetsAddTitle: string
+    manageTargetsNameLabel: string
+    manageTargetsNamePlaceholder: string
+    manageTargetsUrlLabel: string
+    manageTargetsUrlPlaceholder: string
+    manageTargetsCategoryLabel: string
+    manageTargetsBuiltinTag: string
+    manageTargetsCustomTag: string
+    manageTargetsMoveUp: string
+    manageTargetsMoveDown: string
+    manageTargetsEdit: string
+    manageTargetsDelete: string
+    manageTargetsDragHint: string
+    manageTargetsEmpty: string
+    manageTargetsNoEnabledTip: string
+    manageTargetsInvalidUrl: string
+    manageTargetsSave: string
+    manageTargetsCancel: string
     close: string
     confirm: string
   }
@@ -427,6 +453,32 @@ const ZH_CN: CustomMessages = {
     sortByPlatformsToggle: '按平台组合排序',
     latencyLabel: '延迟',
     summaryTitle: '测试结果汇总',
+    manageTargetsBtn: '管理目标',
+    manageTargetsTitle: '管理连通性测试目标',
+    manageTargetsEnabledSummary: '已启用',
+    manageTargetsEnableAll: '全部开启',
+    manageTargetsDisableAll: '全部关闭',
+    manageTargetsResetDefault: '一键恢复默认',
+    manageTargetsResetConfirm: '确定恢复为默认目标列表吗？这将还原所有默认内置目标并清空自定义目标。',
+    manageTargetsAddBtn: '添加目标',
+    manageTargetsAddTitle: '添加自定义检测目标',
+    manageTargetsNameLabel: '目标名称',
+    manageTargetsNamePlaceholder: '例如：Google / Discord',
+    manageTargetsUrlLabel: '检测地址 (URL)',
+    manageTargetsUrlPlaceholder: '例如：https://www.google.com/generate_204',
+    manageTargetsCategoryLabel: '所属分类',
+    manageTargetsBuiltinTag: '内置',
+    manageTargetsCustomTag: '自定义',
+    manageTargetsMoveUp: '上移',
+    manageTargetsMoveDown: '下移',
+    manageTargetsEdit: '编辑',
+    manageTargetsDelete: '删除',
+    manageTargetsDragHint: '支持拖拽左侧手柄或点击上下箭头调整顺序，关闭后将不参与检测。',
+    manageTargetsEmpty: '当前没有测试目标，请添加自定义目标或点击「一键恢复默认」。',
+    manageTargetsNoEnabledTip: '当前未启用任何测试目标，请点击「管理目标」开启或添加目标。',
+    manageTargetsInvalidUrl: '请输入有效的 http:// 或 https:// 地址',
+    manageTargetsSave: '保存更改',
+    manageTargetsCancel: '取消',
     close: '关闭',
     confirm: '确认',
   },
@@ -667,6 +719,32 @@ const ZH_TW: CustomMessages = {
     sortByPlatformsToggle: '按平台組合排序',
     latencyLabel: '延遲',
     summaryTitle: '測試結果彙總',
+    manageTargetsBtn: '管理目標',
+    manageTargetsTitle: '管理連通性測試目標',
+    manageTargetsEnabledSummary: '已啟用',
+    manageTargetsEnableAll: '全部開啟',
+    manageTargetsDisableAll: '全部關閉',
+    manageTargetsResetDefault: '一鍵恢復預設',
+    manageTargetsResetConfirm: '確定恢復為預設目標清單嗎？這將還原所有預設內建目標並清空自訂目標。',
+    manageTargetsAddBtn: '新增目標',
+    manageTargetsAddTitle: '新增自訂檢測目標',
+    manageTargetsNameLabel: '目標名稱',
+    manageTargetsNamePlaceholder: '例如：Google / Discord',
+    manageTargetsUrlLabel: '檢測網址 (URL)',
+    manageTargetsUrlPlaceholder: '例如：https://www.google.com/generate_204',
+    manageTargetsCategoryLabel: '所屬分類',
+    manageTargetsBuiltinTag: '內建',
+    manageTargetsCustomTag: '自訂',
+    manageTargetsMoveUp: '上移',
+    manageTargetsMoveDown: '下移',
+    manageTargetsEdit: '編輯',
+    manageTargetsDelete: '刪除',
+    manageTargetsDragHint: '支援拖曳左側把手或點擊上下箭頭調整順序，關閉後將不參與檢測。',
+    manageTargetsEmpty: '目前沒有測試目標，請新增自訂目標或點擊「一鍵恢復預設」。',
+    manageTargetsNoEnabledTip: '目前未啟用任何測試目標，請點擊「管理目標」開啟或新增目標。',
+    manageTargetsInvalidUrl: '請輸入有效的 http:// 或 https:// 網址',
+    manageTargetsSave: '儲存變更',
+    manageTargetsCancel: '取消',
     close: '關閉',
     confirm: '確認',
   },
@@ -909,6 +987,32 @@ const EN_US: CustomMessages = {
     sortByPlatformsToggle: 'Multi-platform sort',
     latencyLabel: 'Latency',
     summaryTitle: 'Result Summary',
+    manageTargetsBtn: 'Manage Targets',
+    manageTargetsTitle: 'Manage Connectivity Targets',
+    manageTargetsEnabledSummary: 'Enabled',
+    manageTargetsEnableAll: 'Enable All',
+    manageTargetsDisableAll: 'Disable All',
+    manageTargetsResetDefault: 'Restore Defaults',
+    manageTargetsResetConfirm: 'Restore the default target list? This resets all built-in targets and removes custom ones.',
+    manageTargetsAddBtn: 'Add Target',
+    manageTargetsAddTitle: 'Add Custom Target',
+    manageTargetsNameLabel: 'Target Name',
+    manageTargetsNamePlaceholder: 'e.g. Google / Discord',
+    manageTargetsUrlLabel: 'Test URL',
+    manageTargetsUrlPlaceholder: 'e.g. https://www.google.com/generate_204',
+    manageTargetsCategoryLabel: 'Category',
+    manageTargetsBuiltinTag: 'Built-in',
+    manageTargetsCustomTag: 'Custom',
+    manageTargetsMoveUp: 'Move up',
+    manageTargetsMoveDown: 'Move down',
+    manageTargetsEdit: 'Edit',
+    manageTargetsDelete: 'Delete',
+    manageTargetsDragHint: 'Drag the handle or use arrows to reorder. Disabled targets are skipped during tests.',
+    manageTargetsEmpty: 'No targets configured. Add a custom target or click Restore Defaults.',
+    manageTargetsNoEnabledTip: 'No targets are currently enabled. Click Manage Targets to enable or add targets.',
+    manageTargetsInvalidUrl: 'Please enter a valid http:// or https:// URL',
+    manageTargetsSave: 'Save Changes',
+    manageTargetsCancel: 'Cancel',
     close: 'Close',
     confirm: 'Apply',
   },

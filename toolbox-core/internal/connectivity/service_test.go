@@ -24,8 +24,6 @@ func TestCatalogAndCheckersWithMockServer(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case "/yt":
 			_, _ = w.Write([]byte(`<html>"INNERTUBE_CONTEXT_GL":"JP"</html>`))
-		case "/mytv":
-			_, _ = w.Write([]byte(`{"supported_country":false,"country_code":"JP"}`))
 		case "/ok":
 			w.WriteHeader(http.StatusOK)
 		default:
@@ -35,27 +33,32 @@ func TestCatalogAndCheckersWithMockServer(t *testing.T) {
 	defer srv.Close()
 
 	origNF1, origNF2 := urlNetflixFull, urlNetflixOrig
-	origDisney, origYT, origMyTV, origGitHub := urlDisney, urlYouTube, urlMyTvSuper, urlGitHub
+	origDisney, origYT, origGitHub := urlDisney, urlYouTube, urlGitHub
 	defer func() {
 		urlNetflixFull, urlNetflixOrig = origNF1, origNF2
-		urlDisney, urlYouTube, urlMyTvSuper, urlGitHub = origDisney, origYT, origMyTV, origGitHub
+		urlDisney, urlYouTube, urlGitHub = origDisney, origYT, origGitHub
 	}()
 
 	urlNetflixFull = srv.URL + "/nf-full"
 	urlNetflixOrig = srv.URL + "/nf-orig"
 	urlDisney = srv.URL + "/disney"
 	urlYouTube = srv.URL + "/yt"
-	urlMyTvSuper = srv.URL + "/mytv"
 	urlGitHub = srv.URL + "/ok"
 
-	svc := NewService(nodeproxy.NewManager("", "", ""))
-	if len(svc.Platforms()) < 15 {
-		t.Fatalf("expected >= 15 platforms in catalog, got %d", len(svc.Platforms()))
+	svc := NewService(t.TempDir(), nodeproxy.NewManager("", "", ""))
+	plats := svc.Platforms()
+	if len(plats) != 18 {
+		t.Fatalf("expected 18 default platforms (without mytvsuper), got %d", len(plats))
+	}
+	for _, p := range plats {
+		if p.ID == "mytvsuper" {
+			t.Fatalf("expected mytvsuper to be removed from default platforms")
+		}
 	}
 
 	results, err := svc.CheckOnce(context.Background(), SingleRunRequest{
 		Proxy:     "DIRECT",
-		Platforms: []string{"netflix", "disney", "youtube", "mytvsuper", "github"},
+		Platforms: []string{"netflix", "disney", "youtube", "github"},
 	})
 	if err != nil {
 		t.Fatalf("CheckOnce failed: %v", err)
@@ -73,9 +76,6 @@ func TestCatalogAndCheckersWithMockServer(t *testing.T) {
 	}
 	if byID["youtube"].Status != StatusUnlocked || byID["youtube"].Region != "JP" {
 		t.Fatalf("unexpected youtube result: %+v", byID["youtube"])
-	}
-	if byID["mytvsuper"].Status != StatusUnsupported || byID["mytvsuper"].Region != "JP" {
-		t.Fatalf("unexpected mytvsuper result: %+v", byID["mytvsuper"])
 	}
 	if byID["github"].Status != StatusUnlocked {
 		t.Fatalf("unexpected github result: %+v", byID["github"])
@@ -121,5 +121,99 @@ func TestCheckGeminiSorryRedirectReturnsRestricted(t *testing.T) {
 	res := checkGemini(context.Background(), srv.Client())
 	if res.Status != StatusRestricted || res.Detail != "Google captcha" {
 		t.Fatalf("expected restricted Google captcha, got %+v", res)
+	}
+}
+
+func TestTargetsPersistenceToggleSortAddDeleteAndReset(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/custom-ok":
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case "/github-ok":
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	origGitHub := urlGitHub
+	urlGitHub = srv.URL + "/github-ok"
+	defer func() { urlGitHub = origGitHub }()
+
+	dir := t.TempDir()
+	svc := NewService(dir, nodeproxy.NewManager("", "", ""))
+
+	customList := []PlatformMeta{
+		{
+			ID:       "custom_test_1",
+			Name:     "My Custom Site",
+			Category: CategoryService,
+			Enabled:  true,
+			Builtin:  false,
+			URL:      srv.URL + "/custom-ok",
+		},
+		{
+			ID:       "github",
+			Name:     "GitHub",
+			Category: CategoryService,
+			Enabled:  true,
+			Builtin:  true,
+		},
+		{
+			ID:       "openai",
+			Name:     "ChatGPT / OpenAI",
+			Category: CategoryAI,
+			Enabled:  false,
+			Builtin:  true,
+		},
+	}
+
+	saved, err := svc.SavePlatforms(customList)
+	if err != nil {
+		t.Fatalf("SavePlatforms failed: %v", err)
+	}
+	if len(saved) != 3 || saved[0].ID != "custom_test_1" || saved[2].Enabled {
+		t.Fatalf("unexpected saved targets: %+v", saved)
+	}
+
+	// 验证重启后持久化加载保持顺序与开关状态
+	svcReloaded := NewService(dir, nodeproxy.NewManager("", "", ""))
+	reloaded := svcReloaded.Platforms()
+	if len(reloaded) != 3 || reloaded[0].ID != "custom_test_1" || reloaded[1].ID != "github" || reloaded[2].Enabled {
+		t.Fatalf("unexpected reloaded targets: %+v", reloaded)
+	}
+
+	// 不传 platforms 时只检测已启用项，且按自定义顺序
+	results, err := svcReloaded.CheckOnce(context.Background(), SingleRunRequest{Proxy: "DIRECT"})
+	if err != nil {
+		t.Fatalf("CheckOnce failed: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 enabled results, got %d: %+v", len(results), results)
+	}
+	if results[0].PlatformID != "custom_test_1" || results[0].Status != StatusUnlocked {
+		t.Fatalf("unexpected custom target result: %+v", results[0])
+	}
+	if results[1].PlatformID != "github" || results[1].Status != StatusUnlocked {
+		t.Fatalf("unexpected github result: %+v", results[1])
+	}
+
+	// 一键恢复默认
+	reset, err := svcReloaded.ResetPlatforms()
+	if err != nil {
+		t.Fatalf("ResetPlatforms failed: %v", err)
+	}
+	if len(reset) != 18 {
+		t.Fatalf("expected 18 default platforms after reset, got %d", len(reset))
+	}
+	for _, p := range reset {
+		if !p.Enabled || !p.Builtin || p.ID == "mytvsuper" {
+			t.Fatalf("unexpected platform after reset: %+v", p)
+		}
 	}
 }

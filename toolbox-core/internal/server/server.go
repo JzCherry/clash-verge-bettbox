@@ -91,6 +91,7 @@ func New(cfg Config) *Server {
 
 	// 连通性测试接口（单节点 + 批量多节点）
 	mux.HandleFunc("/api/connectivity/platforms", s.handleConnectivityPlatforms)
+	mux.HandleFunc("/api/connectivity/platforms/reset", s.handleConnectivityPlatformsReset)
 	mux.HandleFunc("/api/connectivity/check", s.handleConnectivityCheck)
 	mux.HandleFunc("/api/connectivity/single/start", s.handleConnectivitySingleStart)
 	mux.HandleFunc("/api/connectivity/single/stream", s.handleConnectivitySingleStream)
@@ -583,7 +584,38 @@ func (s *Server) handleIPRisk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConnectivityPlatforms(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	if s.cfg.Connectivity == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "connectivity service not initialized"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"platforms": s.cfg.Connectivity.Platforms(),
+		})
+	case http.MethodPut, http.MethodPost:
+		var req connectivity.SavePlatformsRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		saved, err := s.cfg.Connectivity.SavePlatforms(req.Platforms)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"platforms": saved,
+		})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleConnectivityPlatformsReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 		return
 	}
@@ -591,9 +623,14 @@ func (s *Server) handleConnectivityPlatforms(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "connectivity service not initialized"})
 		return
 	}
+	reset, err := s.cfg.Connectivity.ResetPlatforms()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
-		"platforms": s.cfg.Connectivity.Platforms(),
+		"platforms": reset,
 	})
 }
 
