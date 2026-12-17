@@ -224,6 +224,19 @@ export interface CustomMessages {
     copyIp: string
     copied: string
   }
+  updater: {
+    channelLabel: string
+    channelTooltip: string
+    channelCustom: string
+    channelUpstream: string
+    switchedToCustom: string
+    switchedToUpstream: string
+    badgeCustom: string
+    badgeUpstream: string
+    upstreamOverwriteWarning: string
+    installerLaunched: string
+    manualDownloadTip: string
+  }
 }
 
 const ZH_CN: CustomMessages = {
@@ -449,6 +462,21 @@ const ZH_CN: CustomMessages = {
     copyIp: '点击复制 IP',
     copied: '已复制',
   },
+  updater: {
+    channelLabel: '更新来源',
+    channelTooltip:
+      '修改版直连 JzCherry/clash-verge-bettbox 仓库获取带 Bettbox 工具箱的构建；官方原版将检测 Clash Verge Rev 上游发布，安装原版会覆盖修改版功能。',
+    channelCustom: '修改版（本仓库）',
+    channelUpstream: '官方原版（上游）',
+    switchedToCustom: '已切换为修改版更新源（本仓库）',
+    switchedToUpstream: '已切换为官方原版更新源（上游）',
+    badgeCustom: '修改版',
+    badgeUpstream: '官方原版',
+    upstreamOverwriteWarning:
+      '当前为官方原版更新通道：安装官方原版将覆盖修改版内置的 Bettbox 测速、流量统计与增强检测等功能。',
+    installerLaunched: '更新安装包校验通过，正在启动安装程序并自动重启...',
+    manualDownloadTip: '未匹配到当前系统的安装包，已为你打开发布页手动下载。',
+  },
 }
 
 const ZH_TW: CustomMessages = {
@@ -673,6 +701,21 @@ const ZH_TW: CustomMessages = {
     sourceLabel: '資料來源',
     copyIp: '點擊複製 IP',
     copied: '已複製',
+  },
+  updater: {
+    channelLabel: '更新來源',
+    channelTooltip:
+      '修改版直連 JzCherry/clash-verge-bettbox 倉庫取得包含 Bettbox 工具箱的建置；官方原版將檢測 Clash Verge Rev 上游發佈，安裝原版會覆蓋修改版功能。',
+    channelCustom: '修改版（本倉庫）',
+    channelUpstream: '官方原版（上游）',
+    switchedToCustom: '已切換為修改版更新源（本倉庫）',
+    switchedToUpstream: '已切換為官方原版更新源（上游）',
+    badgeCustom: '修改版',
+    badgeUpstream: '官方原版',
+    upstreamOverwriteWarning:
+      '目前為官方原版更新通道：安裝官方原版將覆蓋修改版內建的 Bettbox 測速、流量統計與增強檢測等功能。',
+    installerLaunched: '更新安裝包校驗通過，正在啟動安裝程式並自動重啟...',
+    manualDownloadTip: '未符合目前系統的安裝包，已為您開啟發佈頁手動下載。',
   },
 }
 
@@ -900,6 +943,22 @@ const EN_US: CustomMessages = {
     sourceLabel: 'Source',
     copyIp: 'Click to copy IP',
     copied: 'Copied',
+  },
+  updater: {
+    channelLabel: 'Update Channel',
+    channelTooltip:
+      'Modified builds check JzCherry/clash-verge-bettbox directly. Official Upstream checks Clash Verge Rev releases and will overwrite the modified Bettbox features if installed.',
+    channelCustom: 'Modified (This Repo)',
+    channelUpstream: 'Official (Upstream)',
+    switchedToCustom: 'Switched to Modified update channel (This Repo)',
+    switchedToUpstream: 'Switched to Official Upstream update channel',
+    badgeCustom: 'Modified',
+    badgeUpstream: 'Official',
+    upstreamOverwriteWarning:
+      'Official upstream channel active: installing the official release will overwrite the Bettbox toolbox features in this build.',
+    installerLaunched: 'Installer verified. Launching setup and restarting...',
+    manualDownloadTip:
+      'No installer asset matched this platform; opened the release page for manual download.',
   },
 }
 

@@ -119,6 +119,12 @@ fs.copyFileSync(
 )
 console.log('[apply-patch] Synced src-tauri/src/custom_toolbox.rs')
 
+fs.copyFileSync(
+  path.join(OVERLAY_DIR, 'src-tauri', 'src', 'custom_updater.rs'),
+  path.join(targetDir, 'src-tauri', 'src', 'custom_updater.rs'),
+)
+console.log('[apply-patch] Synced src-tauri/src/custom_updater.rs')
+
 // 3. Patch minimal hook points idempotently
 patchTextFile('src/services/i18n.ts', (src) => {
   let out = insertAfterAnchor(
@@ -227,6 +233,12 @@ patchTextFile('src-tauri/src/lib.rs', (src) => {
   )
   out = insertAfterAnchor(
     out,
+    'pub mod custom_toolbox; // [custom-toolbox]\n',
+    'pub mod custom_updater; // [custom-toolbox]\n',
+    'src-tauri/src/lib.rs',
+  )
+  out = insertAfterAnchor(
+    out,
     '                resolve::resolve_setup_async();\n',
     '                crate::custom_toolbox::init_async(); // [custom-toolbox]\n',
     'src-tauri/src/lib.rs',
@@ -244,9 +256,82 @@ patchTextFile('src-tauri/src/ipc.rs', (src) => {
   return insertAfterAnchor(
     src,
     '            cmd::check_media_unlock_item,\n',
-    '            crate::custom_toolbox::get_custom_toolbox_info, // [custom-toolbox]\n',
+    [
+      '            crate::custom_toolbox::get_custom_toolbox_info, // [custom-toolbox]',
+      '            crate::custom_updater::get_custom_update_channel, // [custom-toolbox]',
+      '            crate::custom_updater::set_custom_update_channel, // [custom-toolbox]',
+      '            crate::custom_updater::check_custom_update, // [custom-toolbox]',
+      '            crate::custom_updater::install_custom_update, // [custom-toolbox]',
+      '            crate::custom_updater::cancel_custom_update_download, // [custom-toolbox]\n',
+    ].join('\n'),
     'src-tauri/src/ipc.rs',
   )
+})
+
+patchTextFile('src-tauri/src/core/updater.rs', (src) => {
+  if (src.includes('crate::custom_updater::is_upstream_channel')) return src
+  const guard = [
+    '        if !crate::custom_updater::is_upstream_channel() { // [custom-toolbox]',
+    '            logging!(debug, Type::System, "Silent update skipped: custom update channel active");',
+    '            return Ok(());',
+    '        }',
+    '',
+  ].join('\n')
+  return insertBeforeAnchor(
+    src,
+    '        let auto_check = Config::verge().await.latest_arc().auto_check_update.unwrap_or(true);',
+    guard,
+    'src-tauri/src/core/updater.rs',
+  )
+})
+
+patchTextFile('src/services/update.ts', (src) => {
+  if (src.includes('checkForUpdateByChannel')) return src
+  return [
+    "import type { CheckOptions } from '@tauri-apps/plugin-updater' // [custom-toolbox]",
+    '',
+    'import {',
+    '  checkForUpdateByChannel,',
+    '  type AppUpdateInfo,',
+    "} from '@/custom/api/updater'",
+    '',
+    'export type { AppUpdateInfo }',
+    '',
+    'export const checkForUpdate = async (',
+    '  options?: CheckOptions,',
+    '): Promise<AppUpdateInfo | null> => {',
+    '  return checkForUpdateByChannel(options)',
+    '}',
+    '',
+  ].join('\n')
+})
+
+patchTextFile('src/components/setting/mods/update-viewer.tsx', () => {
+  return [
+    'export { // [custom-toolbox]',
+    '  CustomUpdateViewer as UpdateViewer,',
+    '  type UpdateViewerRef,',
+    "} from '@/custom/components/update/custom-update-viewer'",
+    '',
+  ].join('\n')
+})
+
+patchTextFile('src/components/setting/setting-verge-advanced.tsx', (src) => {
+  let out = insertAfterAnchor(
+    src,
+    "import { UpdateViewer, type UpdateViewerRef } from './mods/update-viewer'\n",
+    "import { UpdateChannelSettingItem } from '@/custom/components/update/update-channel-item' // [custom-toolbox]\n",
+    'src/components/setting/setting-verge-advanced.tsx',
+  )
+  if (!out.includes('<UpdateChannelSettingItem />')) {
+    out = insertBeforeAnchor(
+      out,
+      '      <SettingItem\n        data-setting-target="settings.components.verge.advanced.fields.checkUpdates"',
+      '      <UpdateChannelSettingItem /> {/* [custom-toolbox] */}\n\n',
+      'src/components/setting/setting-verge-advanced.tsx',
+    )
+  }
+  return out
 })
 
 patchTextFile('src-tauri/src/cmd/profile.rs', (src) => {
