@@ -118,7 +118,10 @@ export const SidecarStatusBanner = ({
               }}
             >
               <Typography variant="body2" color="text.secondary">
-                {msg.status.version}: <strong>v{health.version}</strong>
+                {msg.status.version}:{' '}
+                <strong>
+                  {/^\d/.test(health.version) ? `v${health.version}` : health.version}
+                </strong>
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {msg.status.port}: <strong>127.0.0.1:{info?.port ?? '-'}</strong>

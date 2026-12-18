@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT_DIR = path.resolve(__dirname, '..')
 const CORE_DIR = path.join(ROOT_DIR, 'toolbox-core')
 const BIN_DIR = path.join(CORE_DIR, 'bin')
+const GO_TMP_DIR = path.join(ROOT_DIR, '.tmp', 'go')
 
 const TARGET_MAP = {
   'win32-x64': { goos: 'windows', goarch: 'amd64', triple: 'x86_64-pc-windows-msvc', ext: '.exe' },
@@ -36,13 +37,14 @@ if (!target) {
 const outName = `verge-toolbox-${target.triple}${target.ext}`
 const outPath = path.join(BIN_DIR, outName)
 fs.mkdirSync(BIN_DIR, { recursive: true })
+fs.mkdirSync(GO_TMP_DIR, { recursive: true })
 
 const versionFile = path.join(ROOT_DIR, 'VERSION')
 const customVersion = fs.existsSync(versionFile)
-  ? fs.readFileSync(versionFile, 'utf8').trim() || '0.4.0'
-  : '0.4.0'
+  ? fs.readFileSync(versionFile, 'utf8').trim() || 'beta.5'
+  : 'beta.5'
 
-console.log(`[build-sidecar] Building ${outName} v${customVersion} (${target.goos}/${target.goarch})...`)
+console.log(`[build-sidecar] Building ${outName} (${customVersion}) (${target.goos}/${target.goarch})...`)
 execFileSync(
   'go',
   ['build', '-trimpath', `-ldflags=-s -w -X main.version=${customVersion}`, '-o', outPath, './cmd/verge-toolbox'],
@@ -54,6 +56,7 @@ execFileSync(
       GOOS: target.goos,
       GOARCH: target.goarch,
       CGO_ENABLED: '0',
+      GOTMPDIR: process.env.GOTMPDIR || GO_TMP_DIR,
     },
   },
 )

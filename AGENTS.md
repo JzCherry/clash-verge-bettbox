@@ -4,16 +4,15 @@
 
 ## 1. 版本号提升与自动编译发布规范（强制）
 
-- 根目录的 `VERSION` 文件控制衍生构建版本号（GitHub Release Tag 格式为 `v<upstream>-bettbox.<VERSION>`）。
+- 根目录的 `VERSION` 文件控制 **ClashBox** 衍生构建版本号（GitHub Release Tag 格式为 `v<upstream>-<VERSION>`，如 `v2.6.0-beta.5`，Release 标题为 `ClashBox 2.6.0 beta 5`）。
 - `.github/workflows/build-verge.yml` 在推送到 `main` 时会先检查目标 Release Tag 是否已存在；**若未递增 `VERSION`，CI 会直接跳过编译与发布**。
 - **强制要求**：只要本次改动涉及以下任一目录/文件，在提交并推送到 `main` 之前，**必须递增根目录 `VERSION` 文件的版本号**（同时重新运行 `node scripts/apply-patch.mjs` 使本地 Sidecar 版本号同步）：
   - `overlay/**`
   - `toolbox-core/**`
   - `scripts/**`
   - `.github/workflows/build-verge.yml`
-- **版本号递增约定（SemVer）**：
-  - 修复 Bug、样式微调、重构或安全去敏：递增修订号（Patch），例如 `0.5.0` → `0.5.1`
-  - 新增功能或较大交互升级：递增次版本号（Minor），例如 `0.5.0` → `0.6.0`
+- **版本号递增约定**：
+  - 每次变更递增值序号，例如 `beta.5` → `beta.6`（若切换通道可使用 `rc.1` 等）
 - 若仅修改纯文档（如 `README.md`、`GUIDE.md`、`AGENTS.md`）且用户未要求重新发版，则不递增 `VERSION`。
 
 ## 2. 目录边界与开发约定
@@ -23,7 +22,7 @@
 
 ## 3. 改动后验证清单
 
-1. Go 单元测试：在 `toolbox-core/` 下运行相关包的 `go test`
+1. Go 单元测试：在 `toolbox-core/` 下运行相关包的 `go test`（Go 临时编译目录已通过 `GOTMPDIR` 固定至项目根目录 `.tmp/go/`，`scripts/build-sidecar.mjs` 也会自动注入该目录，本机可通过 `go env -w` 持久化）
 2. 构建 Sidecar 并同步补丁：`node scripts/apply-patch.mjs`
 3. 前端类型检查：在 `upstream/clash-verge-rev/` 下运行 `pnpm.cmd exec tsc --noEmit`
 4. 提交推送前检查 `VERSION` 是否已按规则递增（如涉及代码改动）

@@ -126,17 +126,60 @@ fn parse_numeric_segments(input: &str) -> Option<Vec<u64>> {
     if nums.is_empty() { None } else { Some(nums) }
 }
 
-/// 解析 `<base>-bettbox.<custom>` 格式版本号，兼容前导 `v` 与 `+build` 后缀。
-fn parse_custom_version(raw: &str) -> Option<(Vec<u64>, Option<Vec<u64>>)> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CustomSuffix {
+    LegacyBettbox(Vec<u64>),
+    Named(u8, String, Vec<u64>),
+    Numeric(Vec<u64>),
+}
+
+impl CustomSuffix {
+    fn rank(&self) -> u8 {
+        match self {
+            Self::LegacyBettbox(_) => 0,
+            Self::Named(rank, _, _) => *rank,
+            Self::Numeric(_) => 5,
+        }
+    }
+}
+
+fn named_channel_rank(name: &str) -> u8 {
+    match name {
+        "alpha" => 1,
+        "beta" => 2,
+        "rc" => 3,
+        _ => 4,
+    }
+}
+
+/// 解析 `<base>-beta.<N>`、`<base>-bettbox.<custom>` 等衍生版本号，兼容前导 `v` 与 `+build` 后缀。
+fn parse_custom_version(raw: &str) -> Option<(Vec<u64>, Option<CustomSuffix>)> {
     let trimmed = raw.trim().trim_start_matches(['v', 'V']);
     let without_build = trimmed.split('+').next().unwrap_or(trimmed);
-    if let Some((base_part, custom_part)) = without_build.split_once("-bettbox.") {
+    if let Some((base_part, suffix_part)) = without_build.split_once('-') {
         let base = parse_numeric_segments(base_part)?;
-        let custom = parse_numeric_segments(custom_part)?;
-        Some((base, Some(custom)))
+        if let Some(rest) = suffix_part.strip_prefix("bettbox.") {
+            let custom = parse_numeric_segments(rest)?;
+            Some((base, Some(CustomSuffix::LegacyBettbox(custom))))
+        } else if suffix_part.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+            let split_idx = suffix_part
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(suffix_part.len());
+            let name = suffix_part[..split_idx].to_ascii_lowercase();
+            let tail = suffix_part[split_idx..].trim_start_matches(['.', '-']);
+            let nums = if tail.is_empty() {
+                Vec::new()
+            } else {
+                parse_numeric_segments(tail)?
+            };
+            let rank = named_channel_rank(&name);
+            Some((base, Some(CustomSuffix::Named(rank, name, nums))))
+        } else {
+            let nums = parse_numeric_segments(suffix_part)?;
+            Some((base, Some(CustomSuffix::Numeric(nums))))
+        }
     } else {
-        let base_part = without_build.split('-').next().unwrap_or(without_build);
-        let base = parse_numeric_segments(base_part)?;
+        let base = parse_numeric_segments(without_build)?;
         Some((base, None))
     }
 }
@@ -154,12 +197,30 @@ fn compare_segments(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
+fn compare_suffix(a: &CustomSuffix, b: &CustomSuffix) -> std::cmp::Ordering {
+    match a.rank().cmp(&b.rank()) {
+        std::cmp::Ordering::Equal => {}
+        ord => return ord,
+    }
+    match (a, b) {
+        (CustomSuffix::LegacyBettbox(va), CustomSuffix::LegacyBettbox(vb))
+        | (CustomSuffix::Numeric(va), CustomSuffix::Numeric(vb)) => compare_segments(va, vb),
+        (CustomSuffix::Named(_, na, va), CustomSuffix::Named(_, nb, vb)) => {
+            match na.cmp(nb) {
+                std::cmp::Ordering::Equal => compare_segments(va, vb),
+                ord => ord,
+            }
+        }
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
 /// 判断远端修改版版本号是否高于当前版本。
 pub fn is_newer_custom_version(current: &str, remote: &str) -> bool {
-    let Some((cur_base, cur_custom)) = parse_custom_version(current) else {
+    let Some((cur_base, cur_suffix)) = parse_custom_version(current) else {
         return false;
     };
-    let Some((rem_base, rem_custom)) = parse_custom_version(remote) else {
+    let Some((rem_base, rem_suffix)) = parse_custom_version(remote) else {
         return false;
     };
 
@@ -169,9 +230,9 @@ pub fn is_newer_custom_version(current: &str, remote: &str) -> bool {
         std::cmp::Ordering::Equal => {}
     }
 
-    match (cur_custom, rem_custom) {
-        (Some(cur_c), Some(rem_c)) => {
-            compare_segments(&rem_c, &cur_c) == std::cmp::Ordering::Greater
+    match (cur_suffix, rem_suffix) {
+        (Some(cur_s), Some(rem_s)) => {
+            compare_suffix(&rem_s, &cur_s) == std::cmp::Ordering::Greater
         }
         (None, Some(_)) => true,
         (Some(_), None) => false,
@@ -244,7 +305,7 @@ fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(timeout_secs))
-        .user_agent("clash-verge-bettbox-updater")
+        .user_agent("clashbox-updater")
         .build()
         .map_err(|e| format!("failed to build HTTP client: {e}"))
 }
@@ -314,7 +375,7 @@ async fn download_from_url(
 ) -> Result<String, String> {
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        .user_agent("clash-verge-bettbox-updater")
+        .user_agent("clashbox-updater")
         .build()
         .map_err(|e| format!("failed to build download client: {e}"))?;
 
@@ -704,14 +765,30 @@ mod tests {
         assert!(!is_newer_custom_version("2.6.0-bettbox.0.5.0", "2.6.0-bettbox.0.4.9"));
         assert!(is_newer_custom_version("2.6.0", "2.6.0-bettbox.0.5.0"));
         assert!(!is_newer_custom_version("2.6.0-bettbox.0.4.0", "2.6.0"));
+
+        assert!(is_newer_custom_version("2.6.0-beta.5", "2.6.0-beta.6"));
+        assert!(is_newer_custom_version("2.6.0-beta.5", "v2.6.0-beta.10"));
+        assert!(!is_newer_custom_version("2.6.0-beta.10", "2.6.0-beta.5"));
+        assert!(is_newer_custom_version("2.6.0-beta.5", "2.6.0-rc.1"));
+        assert!(!is_newer_custom_version("2.6.0-beta.5", "2.6.0-beta5"));
+        assert!(is_newer_custom_version("2.6.0-bettbox.0.5.2", "v2.6.0-beta.5"));
+        assert!(!is_newer_custom_version("2.6.0-beta.5", "v2.6.0-bettbox.0.5.2"));
+        assert!(is_newer_custom_version("2.6.0-beta.5", "2.6.1-beta.1"));
+        assert!(is_newer_custom_version("2.6.0", "2.6.0-beta.5"));
+        assert!(!is_newer_custom_version("2.6.0-beta.5", "2.6.0"));
     }
 
     #[test]
     fn parses_sha256sums_with_bom_and_spaces() {
-        let content = "\u{feff}524ee0d255587d05222e409c9e269e5557f317316864e0eb1329b00deab8cdbe  Clash Verge_2.6.0-bettbox.0.4.0_x64-setup.exe\n";
+        let content = "\u{feff}524ee0d255587d05222e409c9e269e5557f317316864e0eb1329b00deab8cdbe  Clash Verge_2.6.0-bettbox.0.4.0_x64-setup.exe\n\
+            a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef  ClashBox_2.6.0-beta.5_x64-setup.exe\n";
         assert_eq!(
             parse_sha256_for_asset(content, "Clash Verge_2.6.0-bettbox.0.4.0_x64-setup.exe").as_deref(),
             Some("524ee0d255587d05222e409c9e269e5557f317316864e0eb1329b00deab8cdbe")
+        );
+        assert_eq!(
+            parse_sha256_for_asset(content, "ClashBox_2.6.0-beta.5_x64-setup.exe").as_deref(),
+            Some("a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef")
         );
         assert_eq!(parse_sha256_for_asset(content, "other.exe"), None);
     }

@@ -3,6 +3,7 @@ upstream/
 .reference/
 
 # 构建输出与临时文件
+.tmp/
 dist/
 toolbox-core/bin/
 node_modules/

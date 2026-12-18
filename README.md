@@ -1,4 +1,4 @@
-# Clash Verge Rev × Bettbox 能力移植工程
+# ClashBox（Clash Verge Rev × Bettbox 能力移植版）
 
 > **非官方衍生构建声明**：本项目是基于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的第三方非官方修改与扩展构建，融合/移植了源自 [Bettbox](https://github.com/appshubcc/Bettbox) 的部分网络工具能力。本项目与 Clash Verge Rev、Bettbox 及 Mihomo 官方无隶属或背书关系；由本构建产生的问题请在本仓库提交 Issue，勿向上游官方反馈。
 
@@ -11,7 +11,7 @@
 - **连通性测试**（升级原 `/unlock` 入口）：覆盖 19 个 AI / 流媒体 / 常用服务 / 国内与港澳台平台，支持单节点流式检测、单平台独立重测，以及**多节点并发批量矩阵测试**。
 - **首页 IP 风险检测**：首页卡片展示出口 IP、地区、ASN/ISP、一键隐私打码及 Scamalytics 风险评分（含 Proxy/VPN/机房/Tor 标记与 24 小时本地缓存）。
 - **双通道应用更新检查**：在「设置 → Verge 高级设置」中支持自由切换 **修改版（直连本仓库）** 与 **官方原版（上游 Clash Verge Rev）** 更新来源，修改版支持应用内镜像加速下载、SHA-256 自动校验与原地覆盖升级。
-- **自动化同步构建**：提供 [build-verge.yml](./.github/workflows/build-verge.yml) 每 6 小时自动检测上游最新 Release、注入并发布带有 `v<upstream>-bettbox.<VERSION>` 版本号（由根目录 [VERSION](./VERSION) 控制）的 GitHub Release 安装包。
+- **自动化同步构建**：提供 [build-verge.yml](./.github/workflows/build-verge.yml) 每 6 小时自动检测上游最新 Release、注入并发布带有 `v<upstream>-<VERSION>` 版本号（如 `v2.6.0-beta.5`，由根目录 [VERSION](./VERSION) 控制）的 **ClashBox** GitHub Release 安装包。
 
 完整架构说明、本机实测环境记录、换新设备从零部署步骤与上游升级指南请查阅：
 👉 **[GUIDE.md](./GUIDE.md)**

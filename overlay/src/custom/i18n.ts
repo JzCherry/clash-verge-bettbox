@@ -518,11 +518,11 @@ const ZH_CN: CustomMessages = {
     channelLabel: '更新来源',
     channelTooltip:
       '修改版直连 JzCherry/clash-verge-bettbox 仓库获取带 Bettbox 工具箱的构建；官方原版将检测 Clash Verge Rev 上游发布，安装原版会覆盖修改版功能。',
-    channelCustom: '修改版（本仓库）',
+    channelCustom: 'ClashBox（修改版）',
     channelUpstream: '官方原版（上游）',
-    switchedToCustom: '已切换为修改版更新源（本仓库）',
+    switchedToCustom: '已切换为 ClashBox 更新源（本仓库）',
     switchedToUpstream: '已切换为官方原版更新源（上游）',
-    badgeCustom: '修改版',
+    badgeCustom: 'ClashBox',
     badgeUpstream: '官方原版',
     upstreamOverwriteWarning:
       '当前为官方原版更新通道：安装官方原版将覆盖修改版内置的 Bettbox 测速、流量统计与增强检测等功能。',
@@ -784,11 +784,11 @@ const ZH_TW: CustomMessages = {
     channelLabel: '更新來源',
     channelTooltip:
       '修改版直連 JzCherry/clash-verge-bettbox 倉庫取得包含 Bettbox 工具箱的建置；官方原版將檢測 Clash Verge Rev 上游發佈，安裝原版會覆蓋修改版功能。',
-    channelCustom: '修改版（本倉庫）',
+    channelCustom: 'ClashBox（修改版）',
     channelUpstream: '官方原版（上游）',
-    switchedToCustom: '已切換為修改版更新源（本倉庫）',
+    switchedToCustom: '已切換為 ClashBox 更新源（本倉庫）',
     switchedToUpstream: '已切換為官方原版更新源（上游）',
-    badgeCustom: '修改版',
+    badgeCustom: 'ClashBox',
     badgeUpstream: '官方原版',
     upstreamOverwriteWarning:
       '目前為官方原版更新通道：安裝官方原版將覆蓋修改版內建的 Bettbox 測速、流量統計與增強檢測等功能。',
@@ -1052,11 +1052,11 @@ const EN_US: CustomMessages = {
     channelLabel: 'Update Channel',
     channelTooltip:
       'Modified builds check JzCherry/clash-verge-bettbox directly. Official Upstream checks Clash Verge Rev releases and will overwrite the modified Bettbox features if installed.',
-    channelCustom: 'Modified (This Repo)',
+    channelCustom: 'ClashBox (Modified)',
     channelUpstream: 'Official (Upstream)',
-    switchedToCustom: 'Switched to Modified update channel (This Repo)',
+    switchedToCustom: 'Switched to ClashBox update channel (This Repo)',
     switchedToUpstream: 'Switched to Official Upstream update channel',
-    badgeCustom: 'Modified',
+    badgeCustom: 'ClashBox',
     badgeUpstream: 'Official',
     upstreamOverwriteWarning:
       'Official upstream channel active: installing the official release will overwrite the Bettbox toolbox features in this build.',

@@ -15,7 +15,8 @@ const customVersion = fs.existsSync(VERSION_FILE)
 if (!customVersion) {
   throw new Error(`VERSION file missing or empty: ${VERSION_FILE}`)
 }
-const versionSuffix = `-bettbox.${customVersion}`
+const normalizedCustomVersion = customVersion.replace(/^-+/, '')
+const versionSuffix = `-${normalizedCustomVersion}`
 
 const args = process.argv.slice(2)
 const targetIdx = args.indexOf('--target')
@@ -363,7 +364,7 @@ patchTextFile('src-tauri/tauri.conf.json', (src) => {
     throw new Error('bundle.externalBin array not found in src-tauri/tauri.conf.json')
   }
   let changed = false
-  const baseVersion = String(conf.version).replace(/-bettbox\..*$/, '')
+  const baseVersion = String(conf.version).replace(/-.*$/, '')
   const nextVersion = `${baseVersion}${versionSuffix}`
   if (conf.version !== nextVersion) {
     conf.version = nextVersion
@@ -382,9 +383,76 @@ patchTextFile('src-tauri/tauri.conf.json', (src) => {
 
 patchTextFile('package.json', (src) => {
   return src.replace(/^(\s*"version":\s*")([^"]+)(")/m, (_, prefix, ver, suffix) => {
-    const baseVersion = ver.replace(/-bettbox\..*$/, '')
+    const baseVersion = ver.replace(/-.*$/, '')
     return `${prefix}${baseVersion}${versionSuffix}${suffix}`
   })
+})
+
+patchTextFile('src/index.html', (src) => {
+  if (src.includes('<title>ClashBox</title>')) return src
+  if (!src.includes('<title>Clash Verge</title>')) {
+    throw new Error('Anchor <title>Clash Verge</title> not found in src/index.html')
+  }
+  return src.replace('<title>Clash Verge</title>', '<title>ClashBox</title>')
+})
+
+patchTextFile('src-tauri/src/utils/resolve/window.rs', (src) => {
+  if (src.includes('.title("ClashBox")')) return src
+  if (!src.includes('.title("Clash Verge")')) {
+    throw new Error('Anchor .title("Clash Verge") not found in src-tauri/src/utils/resolve/window.rs')
+  }
+  return src.replace('.title("Clash Verge")', '.title("ClashBox") // [custom-toolbox]')
+})
+
+patchTextFile('src-tauri/src/core/tray/mod.rs', (src) => {
+  if (src.includes('"ClashBox {}\\n')) return src
+  const target = [
+    '        let reassembled_version = *TOOLTIP_VERSION;',
+    '',
+    '        let tooltip = format!(',
+    '            "Clash Verge {}\\n{}: {}\\n{}: {}\\n{}: {}",',
+    '            reassembled_version,',
+  ].join('\n')
+  const replacement = [
+    '        let _ = *TOOLTIP_VERSION; // [custom-toolbox]',
+    '        let reassembled_version = &app_handle.package_info().version;',
+    '',
+    '        let tooltip = format!(',
+    '            "ClashBox {}\\n{}: {}\\n{}: {}\\n{}: {}",',
+    '            reassembled_version,',
+  ].join('\n')
+  if (!src.includes(target)) {
+    throw new Error('Anchor tray tooltip not found in src-tauri/src/core/tray/mod.rs')
+  }
+  return src.replace(target, replacement)
+})
+
+patchTextFile('src/components/connection/connection-table.tsx', (src) => {
+  if (src.includes('if (!current || current.id !== field) return { id: field, desc: true }')) {
+    return src
+  }
+  const target = [
+    '  const toggleSorting = useCallback((field: ColumnField) => {',
+    '    setSorting((current) => {',
+    '      if (!current || current.id !== field) return { id: field, desc: false }',
+    '      if (!current.desc) return { id: field, desc: true }',
+    '      return null',
+    '    })',
+    '  }, [])',
+  ].join('\n')
+  const replacement = [
+    '  const toggleSorting = useCallback((field: ColumnField) => { // [custom-toolbox]',
+    '    setSorting((current) => {',
+    '      if (!current || current.id !== field) return { id: field, desc: true }',
+    '      if (current.desc) return { id: field, desc: false }',
+    '      return null',
+    '    })',
+    '  }, [])',
+  ].join('\n')
+  if (!src.includes(target)) {
+    throw new Error('Anchor toggleSorting not found in src/components/connection/connection-table.tsx')
+  }
+  return src.replace(target, replacement)
 })
 
 console.log('[apply-patch] All hooks applied cleanly!')
