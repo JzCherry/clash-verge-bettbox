@@ -468,6 +468,54 @@ pub fn shutdown() {
     }
 }
 
+/// 隐藏主窗口并在 Windows 上兜底处理 `tao` `WindowFlags::VISIBLE` 缓存失步导致的静默失效。
+pub fn hide_main_window_reliably(window: &tauri::WebviewWindow) {
+    if let Err(err) = window.hide() {
+        logging!(warn, Type::Window, "[custom-toolbox] window.hide() failed: {err}");
+    }
+
+    #[cfg(target_os = "windows")]
+    if window.is_visible().unwrap_or(false) {
+        logging!(
+            warn,
+            Type::Window,
+            "[custom-toolbox] main window still visible after hide(), applying Win32 ShowWindow(SW_HIDE) fallback"
+        );
+        match window.hwnd() {
+            Ok(hwnd) => {
+                const SW_HIDE: i32 = 0;
+
+                #[link(name = "user32")]
+                unsafe extern "system" {
+                    fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd_show: i32) -> i32;
+                }
+
+                // SAFETY: `hwnd.0` comes from Tauri's live main window handle on the UI thread.
+                unsafe {
+                    let _ = ShowWindow(hwnd.0, SW_HIDE);
+                }
+            }
+            Err(err) => {
+                logging!(
+                    warn,
+                    Type::Window,
+                    "[custom-toolbox] failed to get main window HWND for hide fallback: {err}"
+                );
+            }
+        }
+
+        if window.is_visible().unwrap_or(false) {
+            logging!(
+                warn,
+                Type::Window,
+                "[custom-toolbox] main window still visible after Win32 fallback, toggling show/hide to resync tao state"
+            );
+            let _ = window.show();
+            let _ = window.hide();
+        }
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn get_custom_toolbox_info() -> Result<CustomToolboxInfo, String> {

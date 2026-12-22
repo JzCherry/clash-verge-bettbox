@@ -250,7 +250,47 @@ patchTextFile('src-tauri/src/lib.rs', (src) => {
     '            crate::custom_toolbox::shutdown(); // [custom-toolbox]\n',
     'src-tauri/src/lib.rs',
   )
+  if (!out.includes('crate::custom_toolbox::hide_main_window_reliably')) {
+    const hideTarget = [
+      '                if let Some(window) = WindowManager::get_main_window() {',
+      '                    let _ = window.hide();',
+      '                }',
+    ].join('\n')
+    const hideReplacement = [
+      '                if let Some(window) = WindowManager::get_main_window() { // [custom-toolbox]',
+      '                    crate::custom_toolbox::hide_main_window_reliably(&window);',
+      '                }',
+    ].join('\n')
+    if (!out.includes(hideTarget)) {
+      throw new Error('Anchor WindowManager::get_main_window().hide() not found in src-tauri/src/lib.rs')
+    }
+    out = out.replace(hideTarget, hideReplacement)
+  }
   return out
+})
+
+patchTextFile('src/hooks/use-visibility.ts', (src) => {
+  if (src.includes('event.preventDefault()')) return src
+  const target = [
+    '  const unlistenCloseRequested = appWindow.onCloseRequested(() => {',
+    '    if (!active) return',
+    '    setVisible(false)',
+    '    updateVisibleSoon()',
+    '  })',
+  ].join('\n')
+  const replacement = [
+    '  const unlistenCloseRequested = appWindow.onCloseRequested((event) => { // [custom-toolbox]',
+    '    event.preventDefault()',
+    '    if (!active) return',
+    '    setVisible(false)',
+    '    updateVisibleSoon()',
+    '  })',
+  ].join('\n')
+  if (!src.includes(target)) {
+    console.warn('[apply-patch] Skipping use-visibility.ts close-requested guard: upstream pattern changed')
+    return src
+  }
+  return src.replace(target, replacement)
 })
 
 patchTextFile('src-tauri/src/ipc.rs', (src) => {
