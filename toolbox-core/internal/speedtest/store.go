@@ -41,6 +41,9 @@ func sanitizeSettings(s Settings) Settings {
 	} else if s.Duration > 30 {
 		s.Duration = 30
 	}
+	if s.PacketLoss == nil {
+		s.PacketLoss = boolPtr(true)
+	}
 	return s
 }
 

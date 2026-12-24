@@ -2,7 +2,11 @@ import { getToolboxInfo, toolboxFetchJson } from './toolbox'
 
 export type SpeedTestProvider = 'apple' | 'cloudflare' | 'speedtest'
 export type SpeedTestProtocol = 'h1' | 'h2' | 'h3'
-export type SpeedTestPhase = 'connecting' | 'latency' | 'download' | 'upload' | 'done'
+export type SpeedTestPhase = 'connecting' | 'latency' | 'packetloss' | 'download' | 'upload' | 'done'
+export type PacketLossTarget = 'auto' | 'cloudflare' | 'google' | 'miwifi'
+export type PacketLossMode = 'udp' | 'http'
+export type PacketLossGrade = 'excellent' | 'good' | 'fair' | 'poor'
+export type PacketSampleStatus = 'pending' | 'ok' | 'lost' | 'ooo'
 
 export interface OutboundGroup {
   name: string
@@ -68,6 +72,10 @@ export interface SpeedTestState {
   server?: SpeedTestServerInfo
   latency: number
   jitter: number
+  'packet-loss'?: number
+  'packet-loss-sent'?: number
+  'packet-loss-lost'?: number
+  'packet-loss-mode'?: PacketLossMode | ''
   download: number
   upload: number
   'download-peak': number
@@ -85,6 +93,7 @@ export interface SpeedTestSettings {
   protocol: SpeedTestProtocol
   duration: number
   multi_thread: boolean
+  packet_loss?: boolean
   'use-system-dns': boolean
   server?: SpeedtestNetServer | null
 }
@@ -96,8 +105,56 @@ export interface SpeedTestParams {
   duration: number
   protocol: SpeedTestProtocol
   streams: number
+  packet_loss?: boolean
   'use-system-dns'?: boolean
   server?: SpeedtestNetServer | null
+}
+
+export interface PacketSample {
+  seq: number
+  status: PacketSampleStatus
+  rtt: number
+}
+
+export interface PacketLossParams {
+  proxy: string
+  count: number
+  interval_ms: number
+  timeout_ms: number
+  target: PacketLossTarget
+}
+
+export interface PacketLossState {
+  run_id: number
+  running: boolean
+  phase: 'connecting' | 'probing' | 'done'
+  progress: number
+  direct: boolean
+  outbound?: SpeedTestOutbound
+  mode: PacketLossMode | ''
+  fallback: boolean
+  fallback_reason?: 'udp_unsupported' | 'udp_unreachable' | ''
+  target: string
+  target_label?: string
+  mapped_addr?: string
+  count: number
+  interval_ms: number
+  timeout_ms: number
+  sent: number
+  received: number
+  lost: number
+  out_of_order: number
+  duplicate: number
+  loss_rate: number
+  min_rtt: number
+  avg_rtt: number
+  max_rtt: number
+  p95_rtt: number
+  jitter: number
+  grade?: PacketLossGrade | ''
+  packets: PacketSample[]
+  error: string
+  error_detail?: string
 }
 
 export interface SpeedTestRecord {
@@ -191,6 +248,73 @@ export function subscribeSpeedTestStream(
         if (closed) return
         try {
           const parsed = JSON.parse(event.data) as SpeedTestState
+          onState(parsed)
+        } catch {
+          // ignore malformed event
+        }
+      }
+      source.onerror = () => {
+        if (!closed && onError) {
+          onError('SSE stream interrupted')
+        }
+      }
+    })
+    .catch((err) => {
+      if (!closed && onError) {
+        onError(err instanceof Error ? err.message : String(err))
+      }
+    })
+
+  return () => {
+    closed = true
+    if (source) {
+      source.close()
+      source = null
+    }
+  }
+}
+
+export async function startPacketLossTest(
+  params: PacketLossParams,
+): Promise<{ ok: boolean; run_id: number; state: PacketLossState }> {
+  return toolboxFetchJson<{ ok: boolean; run_id: number; state: PacketLossState }>(
+    '/api/speedtest/packetloss/start',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    },
+  )
+}
+
+export async function cancelPacketLossTest(): Promise<{ ok: boolean; cancelled: boolean }> {
+  return toolboxFetchJson<{ ok: boolean; cancelled: boolean }>(
+    '/api/speedtest/packetloss/cancel',
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export async function fetchPacketLossStatus(): Promise<PacketLossState> {
+  return toolboxFetchJson<PacketLossState>('/api/speedtest/packetloss/status')
+}
+
+export function subscribePacketLossStream(
+  onState: (state: PacketLossState) => void,
+  onError?: (err: string) => void,
+): () => void {
+  let closed = false
+  let source: EventSource | null = null
+
+  void getToolboxInfo()
+    .then((info) => {
+      if (closed || !info.running || !info.port) return
+      const url = `http://127.0.0.1:${info.port}/api/speedtest/packetloss/stream?token=${encodeURIComponent(info.token)}`
+      source = new EventSource(url)
+      source.onmessage = (event) => {
+        if (closed) return
+        try {
+          const parsed = JSON.parse(event.data) as PacketLossState
           onState(parsed)
         } catch {
           // ignore malformed event

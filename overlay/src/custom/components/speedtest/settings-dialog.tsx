@@ -179,6 +179,33 @@ export const SpeedTestSettingsDialog = ({
             />
           </Stack>
 
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{
+              px: 1.5,
+              py: 1.25,
+              borderRadius: 1.75,
+              border: 1,
+              borderColor: 'divider',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {msg.speedtest.packetLossSetting}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {msg.speedtest.packetLossSettingDesc}
+              </Typography>
+            </Box>
+            <Switch
+              checked={settings.packet_loss ?? true}
+              onChange={(e) => void onSave({ ...settings, packet_loss: e.target.checked })}
+            />
+          </Stack>
+
           {settings.provider === 'speedtest' && (
             <>
               <Divider />

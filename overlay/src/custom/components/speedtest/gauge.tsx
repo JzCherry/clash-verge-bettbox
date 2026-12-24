@@ -50,7 +50,7 @@ export const SpeedGauge = ({ bps, phase, progress, running }: SpeedGaugeProps) =
   const activeColor =
     phase === 'upload'
       ? theme.palette.secondary.main
-      : phase === 'latency'
+      : phase === 'latency' || phase === 'packetloss'
         ? theme.palette.info.main
         : theme.palette.primary.main
 
@@ -59,11 +59,13 @@ export const SpeedGauge = ({ bps, phase, progress, running }: SpeedGaugeProps) =
       ? msg.speedtest.connecting
       : phase === 'latency'
         ? msg.speedtest.latencyPhase
-        : phase === 'download'
-          ? msg.speedtest.downloadPhase
-          : phase === 'upload'
-            ? msg.speedtest.uploadPhase
-            : msg.speedtest.donePhase
+        : phase === 'packetloss'
+          ? msg.speedtest.packetLossPhase
+          : phase === 'download'
+            ? msg.speedtest.downloadPhase
+            : phase === 'upload'
+              ? msg.speedtest.uploadPhase
+              : msg.speedtest.donePhase
 
   const trackPath = describeArc(cx, cy, radius, startAngle, endAngle)
   const fillPath = ratio > 0.002 ? describeArc(cx, cy, radius, startAngle, valueAngle) : ''

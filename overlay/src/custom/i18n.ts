@@ -27,6 +27,7 @@ export interface CustomMessages {
     stop: string
     connecting: string
     latencyPhase: string
+    packetLossPhase: string
     downloadPhase: string
     uploadPhase: string
     donePhase: string
@@ -39,6 +40,7 @@ export interface CustomMessages {
     outboundDefaultSelectedFmt: string
     latency: string
     jitter: string
+    packetLoss: string
     loadedLatency: string
     rpmAndTraffic: string
     outboundLabel: string
@@ -56,6 +58,51 @@ export interface CustomMessages {
     durationLabel: string
     multiThread: string
     multiThreadDesc: string
+    packetLossSetting: string
+    packetLossSettingDesc: string
+    plTitle: string
+    plSubtitle: string
+    plStart: string
+    plAgain: string
+    plStop: string
+    plProbing: string
+    plConnecting: string
+    plPresetQuick: string
+    plPresetStandard: string
+    plPresetDeep: string
+    plTargetAuto: string
+    plTargetCloudflare: string
+    plTargetGoogle: string
+    plTargetMiWiFi: string
+    plModeUDP: string
+    plModeHTTPFallback: string
+    plFallbackUnsupportedTip: string
+    plFallbackUnreachableTip: string
+    plLossRate: string
+    plSentLostFmt: string
+    plOutOfOrder: string
+    plAvgRtt: string
+    plMinMaxFmt: string
+    plP95Rtt: string
+    plP95Desc: string
+    plJitter: string
+    plJitterDesc: string
+    plTimelineTitle: string
+    plLegendOk: string
+    plLegendHigh: string
+    plLegendOoo: string
+    plLegendLost: string
+    plGradeExcellent: string
+    plGradeGood: string
+    plGradeFair: string
+    plGradePoor: string
+    plIdleHint: string
+    plBusyTip: string
+    plPacketOk: string
+    plPacketHigh: string
+    plPacketLost: string
+    plPacketOoo: string
+    plPacketPending: string
     settingsTitle: string
     historyTitle: string
     historyEmpty: string
@@ -291,6 +338,7 @@ const ZH_CN: CustomMessages = {
     stop: '停止测速',
     connecting: '连接测速服务器',
     latencyPhase: '测试延迟',
+    packetLossPhase: '检测丢包',
     downloadPhase: '下载测速',
     uploadPhase: '上传测速',
     donePhase: '测速完成',
@@ -303,6 +351,7 @@ const ZH_CN: CustomMessages = {
     outboundDefaultSelectedFmt: '跟随规则（节点选择）',
     latency: '空载延迟',
     jitter: '网络抖动',
+    packetLoss: '丢包率',
     loadedLatency: '负载延迟',
     rpmAndTraffic: '响应 / 流量',
     outboundLabel: '测速出站',
@@ -320,6 +369,51 @@ const ZH_CN: CustomMessages = {
     durationLabel: '单向时长',
     multiThread: '多线程并发测试',
     multiThreadDesc: '开启后使用 8 线程并发压测带宽，关闭则单线程测试',
+    packetLossSetting: '测速时附带丢包检测',
+    packetLossSettingDesc: '在延迟测试后顺带发送 20 个探测包估算当前出站丢包率（约 1.5 秒）',
+    plTitle: '丢包检测',
+    plSubtitle: '基于 UDP STUN 零重传探测，自动兼容 HTTP 降级',
+    plStart: '开始检测',
+    plAgain: '重新检测',
+    plStop: '停止检测',
+    plProbing: '探测中',
+    plConnecting: '预检节点中',
+    plPresetQuick: '30 包',
+    plPresetStandard: '50 包',
+    plPresetDeep: '100 包',
+    plTargetAuto: '自动优选',
+    plTargetCloudflare: 'Cloudflare',
+    plTargetGoogle: 'Google',
+    plTargetMiWiFi: '小米 (直连)',
+    plModeUDP: 'UDP · STUN',
+    plModeHTTPFallback: 'HTTP 降级',
+    plFallbackUnsupportedTip: '当前出站不支持 UDP 转发，已自动降级为 HTTP 连续探活（受 TCP 重传影响）。',
+    plFallbackUnreachableTip: '所有 STUN 目标无 UDP 响应，节点可能关闭了 UDP 转发，已自动降级为 HTTP 探测。',
+    plLossRate: '丢包率',
+    plSentLostFmt: '收 {rx} / 发 {tx} · 丢 {lost}',
+    plOutOfOrder: '乱序 {n}',
+    plAvgRtt: '平均延迟',
+    plMinMaxFmt: '最小 {min} · 最大 {max} ms',
+    plP95Rtt: 'P95 延迟',
+    plP95Desc: '95% 分位响应时间',
+    plJitter: '网络抖动',
+    plJitterDesc: '相邻包延迟波动均值',
+    plTimelineTitle: '逐包状态时间线',
+    plLegendOk: '正常',
+    plLegendHigh: '高延迟',
+    plLegendOoo: '乱序',
+    plLegendLost: '丢包',
+    plGradeExcellent: '极佳',
+    plGradeGood: '良好',
+    plGradeFair: '一般',
+    plGradePoor: '较差',
+    plIdleHint: '共享上方所选出站节点，点击「开始检测」发起低流量逐包丢包测试（50 包仅约 2 KB）。',
+    plBusyTip: '带宽测速进行中，完成后再检测丢包结果更准确',
+    plPacketOk: '正常',
+    plPacketHigh: '高延迟',
+    plPacketLost: '丢包超时',
+    plPacketOoo: '乱序到达',
+    plPacketPending: '等待中',
     settingsTitle: '测速设置',
     historyTitle: '测速记录',
     historyEmpty: '暂无测速记录',
@@ -557,6 +651,7 @@ const ZH_TW: CustomMessages = {
     stop: '停止測速',
     connecting: '連線測速伺服器',
     latencyPhase: '測試延遲',
+    packetLossPhase: '檢測掉包',
     downloadPhase: '下載測速',
     uploadPhase: '上傳測速',
     donePhase: '測速完成',
@@ -569,6 +664,7 @@ const ZH_TW: CustomMessages = {
     outboundDefaultSelectedFmt: '跟隨規則（節點選擇）',
     latency: '空載延遲',
     jitter: '網路抖動',
+    packetLoss: '掉包率',
     loadedLatency: '負載延遲',
     rpmAndTraffic: '回應 / 流量',
     outboundLabel: '測速出站',
@@ -586,6 +682,51 @@ const ZH_TW: CustomMessages = {
     durationLabel: '單向時長',
     multiThread: '多執行緒並發測試',
     multiThreadDesc: '開啟後使用 8 執行緒壓測頻寬，關閉則單執行緒測試',
+    packetLossSetting: '測速時附帶掉包檢測',
+    packetLossSettingDesc: '在延遲測試後順帶發送 20 個探測包估算目前出站掉包率（約 1.5 秒）',
+    plTitle: '掉包檢測',
+    plSubtitle: '基於 UDP STUN 零重傳探測，自動相容 HTTP 降級',
+    plStart: '開始檢測',
+    plAgain: '重新檢測',
+    plStop: '停止檢測',
+    plProbing: '探測中',
+    plConnecting: '預檢節點中',
+    plPresetQuick: '30 包',
+    plPresetStandard: '50 包',
+    plPresetDeep: '100 包',
+    plTargetAuto: '自動優選',
+    plTargetCloudflare: 'Cloudflare',
+    plTargetGoogle: 'Google',
+    plTargetMiWiFi: '小米 (直連)',
+    plModeUDP: 'UDP · STUN',
+    plModeHTTPFallback: 'HTTP 降級',
+    plFallbackUnsupportedTip: '目前出站不支援 UDP 轉發，已自動降級為 HTTP 連續探活（受 TCP 重傳影響）。',
+    plFallbackUnreachableTip: '所有 STUN 目標無 UDP 回應，節點可能關閉了 UDP 轉發，已自動降級為 HTTP 探測。',
+    plLossRate: '掉包率',
+    plSentLostFmt: '收 {rx} / 發 {tx} · 掉 {lost}',
+    plOutOfOrder: '亂序 {n}',
+    plAvgRtt: '平均延遲',
+    plMinMaxFmt: '最小 {min} · 最大 {max} ms',
+    plP95Rtt: 'P95 延遲',
+    plP95Desc: '95% 分位回應時間',
+    plJitter: '網路抖動',
+    plJitterDesc: '相鄰包延遲波動均值',
+    plTimelineTitle: '逐包狀態時間線',
+    plLegendOk: '正常',
+    plLegendHigh: '高延遲',
+    plLegendOoo: '亂序',
+    plLegendLost: '掉包',
+    plGradeExcellent: '極佳',
+    plGradeGood: '良好',
+    plGradeFair: '一般',
+    plGradePoor: '較差',
+    plIdleHint: '共用上方所選出站節點，點擊「開始檢測」發起低流量逐包掉包測試（50 包僅約 2 KB）。',
+    plBusyTip: '頻寬測速進行中，完成後再檢測掉包結果更準確',
+    plPacketOk: '正常',
+    plPacketHigh: '高延遲',
+    plPacketLost: '掉包逾時',
+    plPacketOoo: '亂序到達',
+    plPacketPending: '等待中',
     settingsTitle: '測速設定',
     historyTitle: '測速紀錄',
     historyEmpty: '暫無測速紀錄',
@@ -824,6 +965,7 @@ const EN_US: CustomMessages = {
     stop: 'Stop',
     connecting: 'Connecting',
     latencyPhase: 'Latency',
+    packetLossPhase: 'Packet Loss',
     downloadPhase: 'Download',
     uploadPhase: 'Upload',
     donePhase: 'Completed',
@@ -836,6 +978,7 @@ const EN_US: CustomMessages = {
     outboundDefaultSelectedFmt: 'Follow Rule (Selector)',
     latency: 'Idle Latency',
     jitter: 'Jitter',
+    packetLoss: 'Packet Loss',
     loadedLatency: 'Loaded Latency',
     rpmAndTraffic: 'RPM / Traffic',
     outboundLabel: 'Outbound',
@@ -853,6 +996,51 @@ const EN_US: CustomMessages = {
     durationLabel: 'Duration',
     multiThread: 'Multi-thread testing',
     multiThreadDesc: 'Use 8 concurrent streams for full bandwidth saturation',
+    packetLossSetting: 'Include packet loss check',
+    packetLossSettingDesc: 'Send 20 probes after latency test to estimate outbound packet loss (~1.5s)',
+    plTitle: 'Packet Loss Test',
+    plSubtitle: 'Zero-retransmit UDP STUN probe with automatic HTTP fallback',
+    plStart: 'Start Probe',
+    plAgain: 'Run Again',
+    plStop: 'Stop',
+    plProbing: 'Probing',
+    plConnecting: 'Checking targets',
+    plPresetQuick: '30 pkts',
+    plPresetStandard: '50 pkts',
+    plPresetDeep: '100 pkts',
+    plTargetAuto: 'Auto',
+    plTargetCloudflare: 'Cloudflare',
+    plTargetGoogle: 'Google',
+    plTargetMiWiFi: 'MiWiFi (CN)',
+    plModeUDP: 'UDP · STUN',
+    plModeHTTPFallback: 'HTTP Fallback',
+    plFallbackUnsupportedTip: 'Selected outbound does not support UDP relay. Fell back to HTTP probing (may be masked by TCP retransmission).',
+    plFallbackUnreachableTip: 'No UDP response from STUN targets. Node may block UDP relay; fell back to HTTP probing.',
+    plLossRate: 'Loss Rate',
+    plSentLostFmt: 'Rx {rx} / Tx {tx} · Lost {lost}',
+    plOutOfOrder: 'OOO {n}',
+    plAvgRtt: 'Avg RTT',
+    plMinMaxFmt: 'Min {min} · Max {max} ms',
+    plP95Rtt: 'P95 RTT',
+    plP95Desc: '95th percentile latency',
+    plJitter: 'Jitter',
+    plJitterDesc: 'Mean adjacent RTT delta',
+    plTimelineTitle: 'Per-Packet Timeline',
+    plLegendOk: 'OK',
+    plLegendHigh: 'High RTT',
+    plLegendOoo: 'Out-of-order',
+    plLegendLost: 'Lost',
+    plGradeExcellent: 'Excellent',
+    plGradeGood: 'Good',
+    plGradeFair: 'Fair',
+    plGradePoor: 'Poor',
+    plIdleHint: 'Uses the selected outbound above. Click Start Probe for a low-data per-packet loss test (~2 KB for 50 packets).',
+    plBusyTip: 'Bandwidth test running; wait for completion for accurate packet loss readings',
+    plPacketOk: 'OK',
+    plPacketHigh: 'High RTT',
+    plPacketLost: 'Lost / Timeout',
+    plPacketOoo: 'Out-of-order',
+    plPacketPending: 'Pending',
     settingsTitle: 'Speed Test Settings',
     historyTitle: 'Speed Test History',
     historyEmpty: 'No speed test records yet',

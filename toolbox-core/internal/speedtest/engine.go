@@ -90,20 +90,37 @@ type Service struct {
 	subMu       sync.Mutex
 	subscribers map[uint64]chan State
 	subSeq      uint64
+
+	plRunMu     sync.Mutex
+	plCancelFn  context.CancelFunc
+	plRunSeq    uint64
+	plLastState PacketLossState
+
+	plSubMu       sync.Mutex
+	plSubscribers map[uint64]chan PacketLossState
+	plSubSeq      uint64
 }
 
 // NewService 创建测速服务实例。
 func NewService(dataDir string, proxyMgr *nodeproxy.Manager) *Service {
 	return &Service{
-		proxyMgr:    proxyMgr,
-		store:       NewStore(dataDir),
-		subscribers: map[uint64]chan State{},
+		proxyMgr:      proxyMgr,
+		store:         NewStore(dataDir),
+		subscribers:   map[uint64]chan State{},
+		plSubscribers: map[uint64]chan PacketLossState{},
 		lastState: State{
 			Provider: ProviderApple,
 			Protocol: ProtocolH2,
 			Streams:  defaultStreams,
 			Duration: 10,
 			Phase:    PhaseDone,
+		},
+		plLastState: PacketLossState{
+			Phase:      plPhaseDone,
+			Count:      defaultPacketLossCount,
+			IntervalMs: defaultPacketLossIntervalMs,
+			TimeoutMs:  defaultPacketLossTimeoutMs,
+			Packets:    []PacketSample{},
 		},
 	}
 }
@@ -721,6 +738,38 @@ func (t *speedTester) execute(ctx context.Context) error {
 		st.Latency = latency
 		st.Jitter = jitter
 	})
+
+	if (t.params.PacketLoss == nil || *t.params.PacketLoss) && t.handle != nil && ctx.Err() == nil {
+		t.setPhase(PhasePacketLoss)
+		plState := runPacketLossWithHandle(ctx, t.state.RunID, t.handle, PacketLossParams{
+			Proxy:      t.params.Proxy,
+			Count:      20,
+			IntervalMs: 60,
+			TimeoutMs:  1000,
+			Target:     "auto",
+		}, func(pl PacketLossState) {
+			t.update(func(st *State) {
+				st.Progress = pl.Progress
+				if pl.Sent > 0 {
+					st.PacketLoss = pl.LossRate
+					st.PacketLossSent = pl.Sent
+					st.PacketLossLost = pl.Lost
+					st.PacketLossMode = pl.Mode
+				}
+			})
+		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if plState.Sent > 0 {
+			t.update(func(st *State) {
+				st.PacketLoss = plState.LossRate
+				st.PacketLossSent = plState.Sent
+				st.PacketLossLost = plState.Lost
+				st.PacketLossMode = plState.Mode
+			})
+		}
+	}
 
 	t.setPhase(PhaseDownload)
 	download, downPeak, downloadLoaded := t.measureLoad(ctx, PhaseDownload, target, t.downloadWorker(target.downloadURL))

@@ -146,13 +146,15 @@ func TestSpeedTestEndToEndWithMockServer(t *testing.T) {
 	mgr := nodeproxy.NewManager("", "", "")
 	svc := NewService(dir, mgr)
 
-	// 测试本地 1 秒快速完整测速
+	// 测试本地 1 秒快速完整测速（关闭丢包检测以保持本地单测确定性且不依赖外网 STUN）
+	skipPL := false
 	tester := svc.newTester(1, Params{
-		Provider: ProviderApple,
-		Proxy:    "DIRECT",
-		Duration: 1,
-		Protocol: ProtocolH1,
-		Streams:  2,
+		Provider:   ProviderApple,
+		Proxy:      "DIRECT",
+		Duration:   1,
+		Protocol:   ProtocolH1,
+		Streams:    2,
+		PacketLoss: &skipPL,
 	})
 	var updates []State
 	tester.run(context.Background(), func(st State) {

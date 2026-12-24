@@ -84,6 +84,10 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("/api/speedtest/history", s.handleSpeedTestHistory)
 	mux.HandleFunc("/api/speedtest/history/clear", s.handleSpeedTestHistoryClear)
 	mux.HandleFunc("/api/speedtest/settings", s.handleSpeedTestSettings)
+	mux.HandleFunc("/api/speedtest/packetloss/start", s.handleSpeedTestPacketLossStart)
+	mux.HandleFunc("/api/speedtest/packetloss/stream", s.handleSpeedTestPacketLossStream)
+	mux.HandleFunc("/api/speedtest/packetloss/status", s.handleSpeedTestPacketLossStatus)
+	mux.HandleFunc("/api/speedtest/packetloss/cancel", s.handleSpeedTestPacketLossCancel)
 
 	// IP 信息与风险检测接口
 	mux.HandleFunc("/api/ip/info", s.handleIPInfo)
@@ -545,6 +549,69 @@ func (s *Server) handleSpeedTestSettings(w http.ResponseWriter, r *http.Request)
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 	}
+}
+
+func (s *Server) handleSpeedTestPacketLossStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	var params speedtest.PacketLossParams
+	if r.Body != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&params); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+	st := s.cfg.SpeedTest.StartPacketLoss(params)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"run_id": st.RunID,
+		"state":  st,
+	})
+}
+
+func (s *Server) handleSpeedTestPacketLossStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	ch, unsub := s.cfg.SpeedTest.SubscribePacketLoss()
+	defer unsub()
+	serveSSE(w, r, ch)
+}
+
+func (s *Server) handleSpeedTestPacketLossStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.SpeedTest.PacketLossStatus())
+}
+
+func (s *Server) handleSpeedTestPacketLossCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	cancelled := s.cfg.SpeedTest.CancelPacketLoss()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": cancelled})
 }
 
 func (s *Server) handleIPInfo(w http.ResponseWriter, r *http.Request) {

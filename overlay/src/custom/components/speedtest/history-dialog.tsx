@@ -296,6 +296,19 @@ const SpeedTestHistoryDialogBody = ({ onClose }: { onClose: () => void }) => {
                           sx={{ display: 'block', fontSize: 10.5, fontVariantNumeric: 'tabular-nums' }}
                         >
                           ±{Math.round(rec.result.jitter)} ms
+                          {(rec.result['packet-loss-sent'] ?? 0) > 0
+                            ? ` · ${(rec.result['packet-loss'] ?? 0).toFixed(1)}%`
+                            : ''}
+                        </Typography>
+                      )}
+                      {rec.result.jitter <= 0 && (rec.result['packet-loss-sent'] ?? 0) > 0 && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          noWrap
+                          sx={{ display: 'block', fontSize: 10.5, fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {msg.speedtest.packetLoss} {(rec.result['packet-loss'] ?? 0).toFixed(1)}%
                         </Typography>
                       )}
                     </Box>

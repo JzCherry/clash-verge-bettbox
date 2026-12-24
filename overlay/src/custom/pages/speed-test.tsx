@@ -39,6 +39,7 @@ import { SpeedGauge } from '@/custom/components/speedtest/gauge'
 import { SpeedTestHistoryDialog } from '@/custom/components/speedtest/history-dialog'
 import { LiveChart, type SpeedPoint } from '@/custom/components/speedtest/live-chart'
 import { OutboundPickerDialog } from '@/custom/components/speedtest/outbound-picker'
+import { PacketLossCard } from '@/custom/components/speedtest/packet-loss-card'
 import { SpeedTestSettingsDialog } from '@/custom/components/speedtest/settings-dialog'
 import { formatBytes } from '@/custom/components/traffic/format'
 import { useCustomMessages } from '@/custom/i18n'
@@ -48,6 +49,7 @@ const DEFAULT_SETTINGS: SpeedTestSettings = {
   protocol: 'h2',
   duration: 10,
   multi_thread: true,
+  packet_loss: true,
   'use-system-dns': false,
 }
 
@@ -182,6 +184,7 @@ export const SpeedTestPage = () => {
         duration: settings.duration,
         protocol: settings.protocol,
         streams: settings.multi_thread ? 8 : 1,
+        packet_loss: settings.packet_loss ?? true,
         'use-system-dns': settings['use-system-dns'],
         server: settings.server ?? null,
       })
@@ -400,12 +403,35 @@ export const SpeedTestPage = () => {
                 <MetricTile
                   label={msg.speedtest.latency}
                   value={state.latency > 0 ? `${Math.round(state.latency)} ms` : '-'}
+                  subValue={
+                    state.jitter > 0
+                      ? `${msg.speedtest.jitter} ±${Math.round(state.jitter)} ms`
+                      : undefined
+                  }
                 />
               </Grid>
               <Grid size={{ xs: 6, sm: 4 }}>
                 <MetricTile
-                  label={msg.speedtest.jitter}
-                  value={state.jitter > 0 ? `${Math.round(state.jitter)} ms` : '-'}
+                  label={msg.speedtest.packetLoss}
+                  value={
+                    (state['packet-loss-sent'] ?? 0) > 0
+                      ? `${(state['packet-loss'] ?? 0).toFixed(1)}%`
+                      : '-'
+                  }
+                  subValue={
+                    (state['packet-loss-sent'] ?? 0) > 0
+                      ? `${(state['packet-loss-mode'] || 'udp').toUpperCase()} · ${state['packet-loss-lost'] ?? 0}/${state['packet-loss-sent']}`
+                      : undefined
+                  }
+                  valueColor={
+                    (state['packet-loss-sent'] ?? 0) > 0
+                      ? (state['packet-loss'] ?? 0) === 0
+                        ? 'success.main'
+                        : (state['packet-loss'] ?? 0) <= 2
+                          ? 'warning.main'
+                          : 'error.main'
+                      : undefined
+                  }
                 />
               </Grid>
               <Grid size={{ xs: 6, sm: 4 }}>
@@ -436,6 +462,12 @@ export const SpeedTestPage = () => {
             </Box>
           </Grid>
         </Grid>
+
+        <PacketLossCard
+          proxy={selectedProxy}
+          outboundLabel={outboundLabel}
+          speedTestRunning={state.running}
+        />
       </Stack>
 
       <OutboundPickerDialog
@@ -466,11 +498,13 @@ const MetricTile = ({
   value,
   subValue,
   highlight,
+  valueColor,
 }: {
   label: string
   value: string
   subValue?: string
   highlight?: 'primary' | 'secondary'
+  valueColor?: string
 }) => (
   <Card variant="outlined" sx={{ height: '100%' }}>
     <CardContent sx={{ py: '12px !important' }}>
@@ -479,8 +513,8 @@ const MetricTile = ({
       </Typography>
       <Typography
         variant="subtitle1"
-        color={highlight ? `${highlight}.main` : 'text.primary'}
         sx={{
+          color: valueColor ?? (highlight ? `${highlight}.main` : 'text.primary'),
           fontWeight: 700,
           mt: 0.25,
           fontVariantNumeric: 'tabular-nums',
