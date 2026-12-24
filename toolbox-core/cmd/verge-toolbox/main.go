@@ -74,7 +74,7 @@ func main() {
 	iconSvc := icons.NewService(resolvedDataDir, proxyMgr)
 
 	flushAll := func() {
-		speedSvc.Cancel()
+		speedSvc.Stop()
 		connSvc.CancelSingle()
 		connSvc.CancelBatch()
 		cancelWatcher()

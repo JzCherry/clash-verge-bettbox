@@ -1,4 +1,4 @@
-import { getToolboxInfo, toolboxFetchJson } from './toolbox'
+import { getToolboxInfo, syncToolboxContext, toolboxFetchJson } from './toolbox'
 
 export type SpeedTestProvider = 'apple' | 'cloudflare' | 'speedtest'
 export type SpeedTestProtocol = 'h1' | 'h2' | 'h3'
@@ -95,6 +95,8 @@ export interface SpeedTestSettings {
   multi_thread: boolean
   packet_loss?: boolean
   'use-system-dns': boolean
+  device_name?: string
+  auto_sync?: boolean
   server?: SpeedtestNetServer | null
 }
 
@@ -158,9 +160,105 @@ export interface PacketLossState {
 }
 
 export interface SpeedTestRecord {
+  id?: string
   time: number
+  device?: string
   proxy: string
   result: SpeedTestState
+}
+
+export interface PacketLossRecord {
+  id?: string
+  time: number
+  device?: string
+  proxy: string
+  result: PacketLossState
+}
+
+export type MonitorMode = 'periodic' | 'continuous'
+
+export interface MonitorSettings {
+  enabled: boolean
+  mode: MonitorMode
+  interval_minutes: number
+  continuous_sec: number
+  bucket_minutes: number
+  proxy: string
+  target: PacketLossTarget
+  compare_direct: boolean
+  burst_verify: boolean
+  alert_threshold: number
+  retention_days: number
+}
+
+export interface MonitorSample {
+  id?: string
+  time: number
+  device?: string
+  proxy: string
+  mode: MonitorMode
+  probe_mode: PacketLossMode
+  target: string
+  sent: number
+  received: number
+  lost: number
+  out_of_order: number
+  loss_rate: number
+  avg_rtt: number
+  p95_rtt: number
+  jitter: number
+  burst_verified?: boolean
+  has_direct?: boolean
+  direct_loss_rate?: number
+  direct_avg_rtt?: number
+}
+
+export interface MonitorStatus {
+  running: boolean
+  settings: MonitorSettings
+  last_sample?: MonitorSample
+  sample_count: number
+  active_bucket_sent: number
+  active_bucket_lost: number
+  active_bucket_loss_rate: number
+  last_error?: string
+}
+
+export interface MonitorQueryResult {
+  samples: MonitorSample[]
+  devices: string[]
+  proxies: string[]
+  avg_loss_rate: number
+  peak_loss_rate: number
+  peak_time?: number
+  alert_count: number
+  avg_rtt: number
+  direct_avg_loss_rate: number
+  has_direct: boolean
+}
+
+export interface SyncStatus {
+  configured: boolean
+  url_preview?: string
+  device_name: string
+  hostname: string
+  auto_sync: boolean
+  syncing: boolean
+  last_sync_time: number
+  last_sync_error?: string
+  speedtest_count: number
+  packetloss_count: number
+  monitor_count: number
+}
+
+export interface SyncResult {
+  ok: boolean
+  synced_at: number
+  speedtest_count: number
+  packetloss_count: number
+  monitor_count: number
+  remote_found: boolean
+  error?: string
 }
 
 export async function fetchOutbounds(): Promise<OutboundsSnapshot> {
@@ -218,9 +316,12 @@ export async function fetchSpeedTestHistory(): Promise<{ ok: boolean; records: S
 
 export async function deleteSpeedTestHistory(
   time: number,
+  id?: string,
 ): Promise<{ ok: boolean; records: SpeedTestRecord[] }> {
+  const sp = new URLSearchParams({ time: String(time) })
+  if (id) sp.set('id', id)
   return toolboxFetchJson<{ ok: boolean; records: SpeedTestRecord[] }>(
-    `/api/speedtest/history?time=${encodeURIComponent(String(time))}`,
+    `/api/speedtest/history?${sp.toString()}`,
     { method: 'DELETE' },
   )
 }
@@ -230,6 +331,90 @@ export async function clearSpeedTestHistory(): Promise<{ ok: boolean; records: S
     '/api/speedtest/history/clear',
     { method: 'POST' },
   )
+}
+
+export async function fetchPacketLossHistory(): Promise<{
+  ok: boolean
+  records: PacketLossRecord[]
+}> {
+  return toolboxFetchJson<{ ok: boolean; records: PacketLossRecord[] }>(
+    '/api/speedtest/packetloss/history',
+  )
+}
+
+export async function deletePacketLossHistory(
+  time: number,
+  id?: string,
+): Promise<{ ok: boolean; records: PacketLossRecord[] }> {
+  const sp = new URLSearchParams({ time: String(time) })
+  if (id) sp.set('id', id)
+  return toolboxFetchJson<{ ok: boolean; records: PacketLossRecord[] }>(
+    `/api/speedtest/packetloss/history?${sp.toString()}`,
+    { method: 'DELETE' },
+  )
+}
+
+export async function clearPacketLossHistory(): Promise<{
+  ok: boolean
+  records: PacketLossRecord[]
+}> {
+  return toolboxFetchJson<{ ok: boolean; records: PacketLossRecord[] }>(
+    '/api/speedtest/packetloss/history/clear',
+    { method: 'POST' },
+  )
+}
+
+export async function fetchMonitorSettings(): Promise<{ settings: MonitorSettings }> {
+  return toolboxFetchJson<{ settings: MonitorSettings }>('/api/speedtest/monitor/settings')
+}
+
+export async function updateMonitorSettings(
+  settings: MonitorSettings,
+): Promise<{ settings: MonitorSettings }> {
+  return toolboxFetchJson<{ settings: MonitorSettings }>('/api/speedtest/monitor/settings', {
+    method: 'POST',
+    body: JSON.stringify(settings),
+  })
+}
+
+export async function fetchMonitorStatus(): Promise<MonitorStatus> {
+  return toolboxFetchJson<MonitorStatus>('/api/speedtest/monitor/status')
+}
+
+export async function fetchMonitorSamples(
+  hours = 24,
+  device = '',
+  proxy = '',
+): Promise<MonitorQueryResult> {
+  const sp = new URLSearchParams({ hours: String(hours) })
+  if (device) sp.set('device', device)
+  if (proxy) sp.set('proxy', proxy)
+  return toolboxFetchJson<MonitorQueryResult>(`/api/speedtest/monitor/samples?${sp.toString()}`)
+}
+
+export async function triggerMonitorProbeNow(): Promise<{
+  ok: boolean
+  sample?: MonitorSample
+  error?: string
+}> {
+  return toolboxFetchJson<{ ok: boolean; sample?: MonitorSample; error?: string }>(
+    '/api/speedtest/monitor/probe-now',
+    { method: 'POST' },
+  )
+}
+
+export async function clearMonitorSamples(): Promise<{ ok: boolean }> {
+  return toolboxFetchJson<{ ok: boolean }>('/api/speedtest/monitor/clear', { method: 'POST' })
+}
+
+export async function fetchSpeedTestSyncStatus(): Promise<SyncStatus> {
+  await syncToolboxContext().catch(() => {})
+  return toolboxFetchJson<SyncStatus>('/api/speedtest/sync/status')
+}
+
+export async function triggerSpeedTestSync(): Promise<SyncResult> {
+  await syncToolboxContext().catch(() => {})
+  return toolboxFetchJson<SyncResult>('/api/speedtest/sync/now', { method: 'POST' })
 }
 
 export function subscribeSpeedTestStream(

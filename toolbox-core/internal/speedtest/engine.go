@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,6 +80,7 @@ func getUploadPayload() []byte {
 type Service struct {
 	proxyMgr *nodeproxy.Manager
 	store    *Store
+	hostname string
 
 	storeMu sync.Mutex
 
@@ -99,13 +101,28 @@ type Service struct {
 	plSubMu       sync.Mutex
 	plSubscribers map[uint64]chan PacketLossState
 	plSubSeq      uint64
+
+	monMu         sync.Mutex
+	monCancel     context.CancelFunc
+	monDone       chan struct{}
+	monRunning    bool
+	monLastErr    string
+	monActiveSent int
+	monActiveLost int
+
+	syncMu         sync.Mutex
+	webdavCfg      WebDAVConfig
+	syncing        bool
+	lastAutoSyncAt time.Time
 }
 
 // NewService 创建测速服务实例。
 func NewService(dataDir string, proxyMgr *nodeproxy.Manager) *Service {
-	return &Service{
+	host, _ := os.Hostname()
+	svc := &Service{
 		proxyMgr:      proxyMgr,
 		store:         NewStore(dataDir),
+		hostname:      strings.TrimSpace(host),
 		subscribers:   map[uint64]chan State{},
 		plSubscribers: map[uint64]chan PacketLossState{},
 		lastState: State{
@@ -123,6 +140,41 @@ func NewService(dataDir string, proxyMgr *nodeproxy.Manager) *Service {
 			Packets:    []PacketSample{},
 		},
 	}
+	if monCfg := svc.store.LoadMonitorSettings(); monCfg.Enabled {
+		svc.applyMonitorConfig(monCfg)
+	}
+	return svc
+}
+
+// Stop 安全停止测速、手动丢包检测与 24 小时后台监控。
+func (s *Service) Stop() {
+	s.Cancel()
+	s.CancelPacketLoss()
+	s.stopMonitor()
+}
+
+func (s *Service) PacketLossHistory() []PacketLossRecord {
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
+	return s.store.ListPacketLossHistory()
+}
+
+func (s *Service) DeletePacketLossHistory(id string, ts int64) ([]PacketLossRecord, error) {
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
+	return s.store.DeletePacketLossHistory(id, ts)
+}
+
+func (s *Service) ClearPacketLossHistory() error {
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
+	return s.store.ClearPacketLossHistory()
+}
+
+func (s *Service) DeleteHistoryByID(id string, ts int64) ([]Record, error) {
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
+	return s.store.DeleteHistoryByID(id, ts)
 }
 
 func (s *Service) Settings() Settings {
@@ -244,13 +296,17 @@ func (s *Service) Start(params Params) State {
 		s.broadcast(finalState)
 
 		if finalState.Error == "" && finalState.Phase == PhaseDone {
+			dev := s.EffectiveDeviceName()
 			s.storeMu.Lock()
 			_, _ = s.store.AppendHistory(Record{
+				ID:     generateRecordID("st"),
 				Time:   time.Now().UnixMilli(),
+				Device: dev,
 				Proxy:  params.Proxy,
 				Result: finalState,
 			})
 			s.storeMu.Unlock()
+			s.TriggerAutoSyncAsync()
 		}
 
 		s.runMu.Lock()

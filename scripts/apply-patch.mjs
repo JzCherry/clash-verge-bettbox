@@ -299,6 +299,7 @@ patchTextFile('src-tauri/src/ipc.rs', (src) => {
     '            cmd::check_media_unlock_item,\n',
     [
       '            crate::custom_toolbox::get_custom_toolbox_info, // [custom-toolbox]',
+      '            crate::custom_toolbox::sync_custom_toolbox_context, // [custom-toolbox]',
       '            crate::custom_updater::get_custom_update_channel, // [custom-toolbox]',
       '            crate::custom_updater::set_custom_update_channel, // [custom-toolbox]',
       '            crate::custom_updater::check_custom_update, // [custom-toolbox]',

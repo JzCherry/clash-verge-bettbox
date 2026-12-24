@@ -103,6 +103,51 @@ export interface CustomMessages {
     plPacketLost: string
     plPacketOoo: string
     plPacketPending: string
+    deviceNameLabel: string
+    deviceNamePlaceholder: string
+    deviceNameSave: string
+    syncTitle: string
+    syncConfigured: string
+    syncUnconfigured: string
+    syncAutoLabel: string
+    syncAutoDesc: string
+    syncNow: string
+    syncing: string
+    syncSuccessFmt: string
+    syncLastTime: string
+    syncAllDevices: string
+    historyTabSpeed: string
+    historyTabLoss: string
+    historyLossEmpty: string
+    monTitle: string
+    monSubtitle: string
+    monRunning: string
+    monPaused: string
+    monEnable: string
+    monProbeNow: string
+    monClear: string
+    monClearConfirm: string
+    monModePeriodic: string
+    monModeContinuous: string
+    monIntervalFmt: string
+    monEverySecFmt: string
+    monTargetNode: string
+    monTargetFollow: string
+    monCompareDirect: string
+    monBurstVerify: string
+    monRange6h: string
+    monRange24h: string
+    monRange7d: string
+    monAvgLoss: string
+    monPeakLoss: string
+    monAlerts: string
+    monAvgRtt: string
+    monDirectVsFmt: string
+    monEmpty: string
+    monLegendLoss: string
+    monLegendDirect: string
+    monLegendRtt: string
+    monBurstTag: string
     settingsTitle: string
     historyTitle: string
     historyEmpty: string
@@ -414,6 +459,51 @@ const ZH_CN: CustomMessages = {
     plPacketLost: '丢包超时',
     plPacketOoo: '乱序到达',
     plPacketPending: '等待中',
+    deviceNameLabel: '设备名称（用于历史记录与多端同步）',
+    deviceNamePlaceholder: '默认使用系统主机名',
+    deviceNameSave: '保存',
+    syncTitle: 'WebDAV 同步（复用 Clash Verge 配置）',
+    syncConfigured: '已连接 WebDAV',
+    syncUnconfigured: '未检测到 WebDAV 配置，请先在「设置 → 备份」中配置',
+    syncAutoLabel: '测速 / 丢包完成后自动同步',
+    syncAutoDesc: '将测速历史、丢包历史与 24h 监控记录合并同步至独立目录 clashbox-toolbox/',
+    syncNow: '立即同步',
+    syncing: '同步中...',
+    syncSuccessFmt: '同步成功：测速 {st} · 丢包 {pl} · 监控 {mon}',
+    syncLastTime: '上次同步',
+    syncAllDevices: '全部设备',
+    historyTabSpeed: '带宽测速',
+    historyTabLoss: '丢包检测',
+    historyLossEmpty: '暂无丢包检测记录',
+    monTitle: '24 小时丢包监控',
+    monSubtitle: '自动记录全天丢包与延迟变化趋势，定位晚高峰波动',
+    monRunning: '监控中',
+    monPaused: '已暂停',
+    monEnable: '开启监控',
+    monProbeNow: '立即采样',
+    monClear: '清空监控数据',
+    monClearConfirm: '确定清空本地保存的全部丢包监控样本吗？',
+    monModePeriodic: '定时巡检',
+    monModeContinuous: '连续无盲区',
+    monIntervalFmt: '每 {n} 分钟',
+    monEverySecFmt: '每 {n} 秒',
+    monTargetNode: '监控出站',
+    monTargetFollow: '跟随默认策略组',
+    monCompareDirect: '直连对照',
+    monBurstVerify: '异常复核',
+    monRange6h: '6 小时',
+    monRange24h: '24 小时',
+    monRange7d: '7 天',
+    monAvgLoss: '平均丢包',
+    monPeakLoss: '峰值丢包',
+    monAlerts: '异常次数',
+    monAvgRtt: '平均延迟',
+    monDirectVsFmt: '直连 {d}%',
+    monEmpty: '暂无监控数据。开启监控后会自动采样（也可点击「立即采样」立刻生成一点）。',
+    monLegendLoss: '代理丢包率',
+    monLegendDirect: '直连对照',
+    monLegendRtt: '平均延迟',
+    monBurstTag: '已复核',
     settingsTitle: '测速设置',
     historyTitle: '测速记录',
     historyEmpty: '暂无测速记录',
@@ -727,6 +817,51 @@ const ZH_TW: CustomMessages = {
     plPacketLost: '掉包逾時',
     plPacketOoo: '亂序到達',
     plPacketPending: '等待中',
+    deviceNameLabel: '裝置名稱（用於歷史紀錄與多端同步）',
+    deviceNamePlaceholder: '預設使用系統主機名稱',
+    deviceNameSave: '儲存',
+    syncTitle: 'WebDAV 同步（複用 Clash Verge 設定）',
+    syncConfigured: '已連線 WebDAV',
+    syncUnconfigured: '未偵測到 WebDAV 設定，請先在「設定 → 備份」中設定',
+    syncAutoLabel: '測速 / 掉包完成後自動同步',
+    syncAutoDesc: '將測速歷史、掉包歷史與 24h 監控紀錄合併同步至獨立目錄 clashbox-toolbox/',
+    syncNow: '立即同步',
+    syncing: '同步中...',
+    syncSuccessFmt: '同步成功：測速 {st} · 掉包 {pl} · 監控 {mon}',
+    syncLastTime: '上次同步',
+    syncAllDevices: '全部裝置',
+    historyTabSpeed: '頻寬測速',
+    historyTabLoss: '掉包檢測',
+    historyLossEmpty: '暫無掉包檢測紀錄',
+    monTitle: '24 小時掉包監控',
+    monSubtitle: '自動紀錄全天掉包與延遲變化趨勢，定位晚高峰波動',
+    monRunning: '監控中',
+    monPaused: '已暫停',
+    monEnable: '開啟監控',
+    monProbeNow: '立即採樣',
+    monClear: '清空監控資料',
+    monClearConfirm: '確定清空本地儲存的全部掉包監控樣本嗎？',
+    monModePeriodic: '定時巡檢',
+    monModeContinuous: '連續無盲區',
+    monIntervalFmt: '每 {n} 分鐘',
+    monEverySecFmt: '每 {n} 秒',
+    monTargetNode: '監控出站',
+    monTargetFollow: '跟隨預設策略組',
+    monCompareDirect: '直連對照',
+    monBurstVerify: '異常複核',
+    monRange6h: '6 小時',
+    monRange24h: '24 小時',
+    monRange7d: '7 天',
+    monAvgLoss: '平均掉包',
+    monPeakLoss: '峰值掉包',
+    monAlerts: '異常次數',
+    monAvgRtt: '平均延遲',
+    monDirectVsFmt: '直連 {d}%',
+    monEmpty: '暫無監控資料。開啟監控後會自動採樣（也可點擊「立即採樣」立刻產生一點）。',
+    monLegendLoss: '代理掉包率',
+    monLegendDirect: '直連對照',
+    monLegendRtt: '平均延遲',
+    monBurstTag: '已複核',
     settingsTitle: '測速設定',
     historyTitle: '測速紀錄',
     historyEmpty: '暫無測速紀錄',
@@ -1041,6 +1176,51 @@ const EN_US: CustomMessages = {
     plPacketLost: 'Lost / Timeout',
     plPacketOoo: 'Out-of-order',
     plPacketPending: 'Pending',
+    deviceNameLabel: 'Device Name (history & multi-device sync)',
+    deviceNamePlaceholder: 'Defaults to system hostname',
+    deviceNameSave: 'Save',
+    syncTitle: 'WebDAV Sync (reuses Clash Verge settings)',
+    syncConfigured: 'WebDAV ready',
+    syncUnconfigured: 'No WebDAV config found. Configure it in Settings → Backup first.',
+    syncAutoLabel: 'Auto-sync after speed / packet loss tests',
+    syncAutoDesc: 'Merges speed test, packet loss, and 24h monitor logs into clashbox-toolbox/',
+    syncNow: 'Sync Now',
+    syncing: 'Syncing...',
+    syncSuccessFmt: 'Synced: {st} speed · {pl} loss · {mon} monitor',
+    syncLastTime: 'Last sync',
+    syncAllDevices: 'All Devices',
+    historyTabSpeed: 'Speed Tests',
+    historyTabLoss: 'Packet Loss',
+    historyLossEmpty: 'No packet loss records yet',
+    monTitle: '24-Hour Packet Loss Monitor',
+    monSubtitle: 'Tracks packet loss and latency across the day to catch peak-hour spikes',
+    monRunning: 'Running',
+    monPaused: 'Paused',
+    monEnable: 'Monitor',
+    monProbeNow: 'Probe Now',
+    monClear: 'Clear Data',
+    monClearConfirm: 'Delete all locally stored packet loss monitor samples?',
+    monModePeriodic: 'Periodic',
+    monModeContinuous: 'Continuous',
+    monIntervalFmt: 'Every {n}m',
+    monEverySecFmt: 'Every {n}s',
+    monTargetNode: 'Outbound',
+    monTargetFollow: 'Follow Default Group',
+    monCompareDirect: 'Direct baseline',
+    monBurstVerify: 'Burst verify',
+    monRange6h: '6h',
+    monRange24h: '24h',
+    monRange7d: '7d',
+    monAvgLoss: 'Avg Loss',
+    monPeakLoss: 'Peak Loss',
+    monAlerts: 'Alerts',
+    monAvgRtt: 'Avg RTT',
+    monDirectVsFmt: 'Direct {d}%',
+    monEmpty: 'No samples yet. Enable the monitor or click Probe Now to record a point.',
+    monLegendLoss: 'Proxy Loss',
+    monLegendDirect: 'Direct Baseline',
+    monLegendRtt: 'Avg RTT',
+    monBurstTag: 'Verified',
     settingsTitle: 'Speed Test Settings',
     historyTitle: 'Speed Test History',
     historyEmpty: 'No speed test records yet',

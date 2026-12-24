@@ -27,6 +27,9 @@ const (
 	GradeFair      = "fair"
 	GradePoor      = "poor"
 
+	MonitorModePeriodic   = "periodic"
+	MonitorModeContinuous = "continuous"
+
 	ProtocolH1 = "h1"
 	ProtocolH2 = "h2"
 	ProtocolH3 = "h3"
@@ -120,6 +123,8 @@ type Settings struct {
 	MultiThread  bool                `json:"multi_thread"`
 	PacketLoss   *bool               `json:"packet_loss,omitempty"`
 	UseSystemDNS bool                `json:"use-system-dns"`
+	DeviceName   string              `json:"device_name,omitempty"`
+	AutoSync     bool                `json:"auto_sync"`
 	Server       *SpeedtestNetServer `json:"server,omitempty"`
 }
 
@@ -191,7 +196,138 @@ type PacketLossState struct {
 
 // Record 表示一条持久化保存的历史测速记录。
 type Record struct {
+	ID     string `json:"id,omitempty"`
 	Time   int64  `json:"time"`
+	Device string `json:"device,omitempty"`
 	Proxy  string `json:"proxy"`
 	Result State  `json:"result"`
+}
+
+// PacketLossRecord 表示一条持久化保存的手动丢包检测历史记录。
+type PacketLossRecord struct {
+	ID     string          `json:"id,omitempty"`
+	Time   int64           `json:"time"`
+	Device string          `json:"device,omitempty"`
+	Proxy  string          `json:"proxy"`
+	Result PacketLossState `json:"result"`
+}
+
+// MonitorSettings 表示 24 小时丢包监控配置。
+type MonitorSettings struct {
+	Enabled         bool    `json:"enabled"`
+	Mode            string  `json:"mode"`             // "periodic" | "continuous"
+	IntervalMinutes int     `json:"interval_minutes"` // 定时模式：1 / 5 / 10 / 15
+	ContinuousSec   int     `json:"continuous_sec"`   // 连续模式：2 / 3 / 5 秒
+	BucketMinutes   int     `json:"bucket_minutes"`   // 连续模式聚合桶分钟数（默认 5）
+	Proxy           string  `json:"proxy"`            // "" 跟随默认策略组，或指定节点/策略组
+	Target          string  `json:"target"`           // "auto" / "cloudflare" / "google" / "miwifi"
+	CompareDirect   bool    `json:"compare_direct"`   // 是否同时做直连对照
+	BurstVerify     bool    `json:"burst_verify"`     // 丢包升高时是否立即补测复核
+	AlertThreshold  float64 `json:"alert_threshold"`  // 异常阈值百分比（默认 2.0%）
+	RetentionDays   int     `json:"retention_days"`   // 样本保留天数（默认 7 天）
+}
+
+// DefaultMonitorSettings 返回默认 24 小时丢包监控配置（默认关闭，用户手动开启）。
+func DefaultMonitorSettings() MonitorSettings {
+	return MonitorSettings{
+		Enabled:         false,
+		Mode:            MonitorModePeriodic,
+		IntervalMinutes: 5,
+		ContinuousSec:   3,
+		BucketMinutes:   5,
+		Proxy:           "",
+		Target:          "auto",
+		CompareDirect:   false,
+		BurstVerify:     true,
+		AlertThreshold:  2.0,
+		RetentionDays:   7,
+	}
+}
+
+// MonitorSample 表示一个 24 小时丢包监控采样点或聚合桶。
+type MonitorSample struct {
+	ID             string  `json:"id,omitempty"`
+	Time           int64   `json:"time"`
+	Device         string  `json:"device,omitempty"`
+	Proxy          string  `json:"proxy"`
+	Mode           string  `json:"mode"`       // "periodic" | "continuous"
+	ProbeMode      string  `json:"probe_mode"` // "udp" | "http"
+	Target         string  `json:"target"`
+	Sent           int     `json:"sent"`
+	Received       int     `json:"received"`
+	Lost           int     `json:"lost"`
+	OutOfOrder     int     `json:"out_of_order"`
+	LossRate       float64 `json:"loss_rate"`
+	AvgRTT         float64 `json:"avg_rtt"`
+	P95RTT         float64 `json:"p95_rtt"`
+	Jitter         float64 `json:"jitter"`
+	BurstVerified  bool    `json:"burst_verified,omitempty"`
+	HasDirect      bool    `json:"has_direct,omitempty"`
+	DirectLossRate float64 `json:"direct_loss_rate,omitempty"`
+	DirectAvgRTT   float64 `json:"direct_avg_rtt,omitempty"`
+}
+
+// MonitorStatus 表示 24 小时丢包监控运行状态。
+type MonitorStatus struct {
+	Running              bool            `json:"running"`
+	Settings             MonitorSettings `json:"settings"`
+	LastSample           *MonitorSample  `json:"last_sample,omitempty"`
+	SampleCount          int             `json:"sample_count"`
+	ActiveBucketSent     int             `json:"active_bucket_sent"`
+	ActiveBucketLost     int             `json:"active_bucket_lost"`
+	ActiveBucketLossRate float64         `json:"active_bucket_loss_rate"`
+	LastError            string          `json:"last_error,omitempty"`
+}
+
+// MonitorQueryResult 表示按时间范围/设备/节点筛选后的监控统计结果。
+type MonitorQueryResult struct {
+	Samples           []MonitorSample `json:"samples"`
+	Devices           []string        `json:"devices"`
+	Proxies           []string        `json:"proxies"`
+	AvgLossRate       float64         `json:"avg_loss_rate"`
+	PeakLossRate      float64         `json:"peak_loss_rate"`
+	PeakTime          int64           `json:"peak_time,omitempty"`
+	AlertCount        int             `json:"alert_count"`
+	AvgRTT            float64         `json:"avg_rtt"`
+	DirectAvgLossRate float64         `json:"direct_avg_loss_rate"`
+	HasDirect         bool            `json:"has_direct"`
+}
+
+// WebDAVConfig 保存从 Tauri 主进程内存中同步来的已解密 WebDAV 凭证（仅驻留内存，不落盘）。
+type WebDAVConfig struct {
+	URL      string `json:"url"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// SyncMeta 持久化保存上次同步状态元数据。
+type SyncMeta struct {
+	LastSyncTime  int64  `json:"last_sync_time"`
+	LastSyncError string `json:"last_sync_error,omitempty"`
+}
+
+// SyncStatus 返回前端展示用的 WebDAV 同步状态（绝不返回密码）。
+type SyncStatus struct {
+	Configured      bool   `json:"configured"`
+	URLPreview      string `json:"url_preview,omitempty"`
+	DeviceName      string `json:"device_name"`
+	Hostname        string `json:"hostname"`
+	AutoSync        bool   `json:"auto_sync"`
+	Syncing         bool   `json:"syncing"`
+	LastSyncTime    int64  `json:"last_sync_time"`
+	LastSyncError   string `json:"last_sync_error,omitempty"`
+	SpeedTestCount  int    `json:"speedtest_count"`
+	PacketLossCount int    `json:"packetloss_count"`
+	MonitorCount    int    `json:"monitor_count"`
+}
+
+// SyncResult 返回单次 WebDAV 双向合并同步的结果。
+type SyncResult struct {
+	OK              bool   `json:"ok"`
+	SyncedAt        int64  `json:"synced_at"`
+	SpeedTestCount  int    `json:"speedtest_count"`
+	PacketLossCount int    `json:"packetloss_count"`
+	MonitorCount    int    `json:"monitor_count"`
+	RemoteFound     bool   `json:"remote_found"`
+	Error           string `json:"error,omitempty"`
 }

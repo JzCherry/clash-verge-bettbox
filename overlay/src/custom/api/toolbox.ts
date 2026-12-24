@@ -28,6 +28,10 @@ export async function getToolboxInfo(): Promise<CustomToolboxInfo> {
   return invoke<CustomToolboxInfo>('get_custom_toolbox_info')
 }
 
+export async function syncToolboxContext(): Promise<void> {
+  await invoke('sync_custom_toolbox_context')
+}
+
 export async function toolboxFetchJson<T>(
   path: string,
   init?: RequestInit,

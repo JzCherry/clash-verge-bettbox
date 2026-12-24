@@ -2,15 +2,24 @@ package speedtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 )
 
 const (
-	subDirName       = "speedtest"
-	settingsFileName = "settings.json"
-	historyFileName  = "history.json"
-	maxHistoryCount  = 100
+	subDirName             = "speedtest"
+	settingsFileName       = "settings.json"
+	historyFileName        = "history.json"
+	packetLossHistoryFile  = "packetloss_history.json"
+	monitorSettingsFile    = "monitor_settings.json"
+	monitorSamplesFile     = "monitor_samples.json"
+	syncMetaFile           = "sync_meta.json"
+	maxHistoryCount        = 300
+	maxMonitorSamplesTotal = 5000
 )
 
 type Store struct {
@@ -43,6 +52,11 @@ func sanitizeSettings(s Settings) Settings {
 	}
 	if s.PacketLoss == nil {
 		s.PacketLoss = boolPtr(true)
+	}
+	s.DeviceName = strings.TrimSpace(s.DeviceName)
+	if len([]rune(s.DeviceName)) > 48 {
+		r := []rune(s.DeviceName)
+		s.DeviceName = string(r[:48])
 	}
 	return s
 }
@@ -128,6 +142,251 @@ func (s *Store) DeleteHistory(ts int64) ([]Record, error) {
 
 func (s *Store) ClearHistory() error {
 	return s.saveHistory([]Record{})
+}
+
+func sanitizeMonitorSettings(cfg MonitorSettings) MonitorSettings {
+	switch cfg.Mode {
+	case MonitorModePeriodic, MonitorModeContinuous:
+	default:
+		cfg.Mode = MonitorModePeriodic
+	}
+	if cfg.IntervalMinutes < 1 {
+		cfg.IntervalMinutes = 5
+	} else if cfg.IntervalMinutes > 60 {
+		cfg.IntervalMinutes = 60
+	}
+	if cfg.ContinuousSec < 1 {
+		cfg.ContinuousSec = 3
+	} else if cfg.ContinuousSec > 30 {
+		cfg.ContinuousSec = 30
+	}
+	if cfg.BucketMinutes < 1 {
+		cfg.BucketMinutes = 5
+	} else if cfg.BucketMinutes > 30 {
+		cfg.BucketMinutes = 30
+	}
+	cfg.Proxy = strings.TrimSpace(cfg.Proxy)
+	cfg.Target = strings.TrimSpace(cfg.Target)
+	if cfg.Target == "" {
+		cfg.Target = "auto"
+	}
+	if cfg.AlertThreshold <= 0 {
+		cfg.AlertThreshold = 2.0
+	} else if cfg.AlertThreshold > 100 {
+		cfg.AlertThreshold = 100
+	}
+	if cfg.RetentionDays < 1 {
+		cfg.RetentionDays = 7
+	} else if cfg.RetentionDays > 90 {
+		cfg.RetentionDays = 90
+	}
+	return cfg
+}
+
+func recordKey(id, device string, ts int64, proxy string) string {
+	if strings.TrimSpace(id) != "" {
+		return strings.TrimSpace(id)
+	}
+	return fmt.Sprintf("%s|%d|%s", strings.TrimSpace(device), ts, strings.TrimSpace(proxy))
+}
+
+func (s *Store) SaveHistory(records []Record) error {
+	return s.saveHistory(records)
+}
+
+func (s *Store) DeleteHistoryByID(id string, ts int64) ([]Record, error) {
+	records := s.ListHistory()
+	filtered := make([]Record, 0, len(records))
+	for _, r := range records {
+		if id != "" && r.ID != "" {
+			if r.ID == id {
+				continue
+			}
+		} else if ts > 0 && r.Time == ts {
+			continue
+		}
+		filtered = append(filtered, r)
+	}
+	return filtered, s.saveHistory(filtered)
+}
+
+func (s *Store) ListPacketLossHistory() []PacketLossRecord {
+	if s.dir == "" {
+		return []PacketLossRecord{}
+	}
+	raw, err := os.ReadFile(filepath.Join(s.dir, packetLossHistoryFile))
+	if err != nil {
+		return []PacketLossRecord{}
+	}
+	var records []PacketLossRecord
+	if err := json.Unmarshal(raw, &records); err != nil || records == nil {
+		return []PacketLossRecord{}
+	}
+	return records
+}
+
+func (s *Store) SavePacketLossHistory(records []PacketLossRecord) error {
+	if s.dir == "" {
+		return nil
+	}
+	if len(records) > maxHistoryCount {
+		records = records[:maxHistoryCount]
+	}
+	data, err := json.MarshalIndent(records, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(s.dir, packetLossHistoryFile), data)
+}
+
+func (s *Store) AppendPacketLossHistory(record PacketLossRecord) ([]PacketLossRecord, error) {
+	records := s.ListPacketLossHistory()
+	updated := make([]PacketLossRecord, 0, len(records)+1)
+	updated = append(updated, record)
+	updated = append(updated, records...)
+	if len(updated) > maxHistoryCount {
+		updated = updated[:maxHistoryCount]
+	}
+	return updated, s.SavePacketLossHistory(updated)
+}
+
+func (s *Store) DeletePacketLossHistory(id string, ts int64) ([]PacketLossRecord, error) {
+	records := s.ListPacketLossHistory()
+	filtered := make([]PacketLossRecord, 0, len(records))
+	for _, r := range records {
+		if id != "" && r.ID != "" {
+			if r.ID == id {
+				continue
+			}
+		} else if ts > 0 && r.Time == ts {
+			continue
+		}
+		filtered = append(filtered, r)
+	}
+	return filtered, s.SavePacketLossHistory(filtered)
+}
+
+func (s *Store) ClearPacketLossHistory() error {
+	return s.SavePacketLossHistory([]PacketLossRecord{})
+}
+
+func (s *Store) LoadMonitorSettings() MonitorSettings {
+	def := DefaultMonitorSettings()
+	if s.dir == "" {
+		return def
+	}
+	raw, err := os.ReadFile(filepath.Join(s.dir, monitorSettingsFile))
+	if err != nil {
+		return def
+	}
+	var loaded MonitorSettings
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		return def
+	}
+	return sanitizeMonitorSettings(loaded)
+}
+
+func (s *Store) SaveMonitorSettings(cfg MonitorSettings) (MonitorSettings, error) {
+	cfg = sanitizeMonitorSettings(cfg)
+	if s.dir == "" {
+		return cfg, nil
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return cfg, err
+	}
+	return cfg, writeFileAtomic(filepath.Join(s.dir, monitorSettingsFile), data)
+}
+
+func pruneMonitorSamples(samples []MonitorSample, retentionDays int) []MonitorSample {
+	if retentionDays <= 0 {
+		retentionDays = 7
+	}
+	cutoff := time.Now().Add(-time.Duration(retentionDays) * 24 * time.Hour).UnixMilli()
+	out := make([]MonitorSample, 0, len(samples))
+	for _, item := range samples {
+		if item.Time >= cutoff {
+			out = append(out, item)
+		}
+	}
+	slices.SortFunc(out, func(a, b MonitorSample) int {
+		switch {
+		case a.Time < b.Time:
+			return -1
+		case a.Time > b.Time:
+			return 1
+		default:
+			return strings.Compare(a.ID, b.ID)
+		}
+	})
+	if len(out) > maxMonitorSamplesTotal {
+		out = out[len(out)-maxMonitorSamplesTotal:]
+	}
+	return out
+}
+
+func (s *Store) ListMonitorSamples() []MonitorSample {
+	if s.dir == "" {
+		return []MonitorSample{}
+	}
+	raw, err := os.ReadFile(filepath.Join(s.dir, monitorSamplesFile))
+	if err != nil {
+		return []MonitorSample{}
+	}
+	var samples []MonitorSample
+	if err := json.Unmarshal(raw, &samples); err != nil || samples == nil {
+		return []MonitorSample{}
+	}
+	return samples
+}
+
+func (s *Store) SaveMonitorSamples(samples []MonitorSample, retentionDays int) ([]MonitorSample, error) {
+	pruned := pruneMonitorSamples(samples, retentionDays)
+	if s.dir == "" {
+		return pruned, nil
+	}
+	data, err := json.Marshal(pruned)
+	if err != nil {
+		return pruned, err
+	}
+	return pruned, writeFileAtomic(filepath.Join(s.dir, monitorSamplesFile), data)
+}
+
+func (s *Store) AppendMonitorSample(sample MonitorSample, retentionDays int) ([]MonitorSample, error) {
+	samples := s.ListMonitorSamples()
+	samples = append(samples, sample)
+	return s.SaveMonitorSamples(samples, retentionDays)
+}
+
+func (s *Store) ClearMonitorSamples() error {
+	_, err := s.SaveMonitorSamples([]MonitorSample{}, 7)
+	return err
+}
+
+func (s *Store) LoadSyncMeta() SyncMeta {
+	if s.dir == "" {
+		return SyncMeta{}
+	}
+	raw, err := os.ReadFile(filepath.Join(s.dir, syncMetaFile))
+	if err != nil {
+		return SyncMeta{}
+	}
+	var meta SyncMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return SyncMeta{}
+	}
+	return meta
+}
+
+func (s *Store) SaveSyncMeta(meta SyncMeta) error {
+	if s.dir == "" {
+		return nil
+	}
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(s.dir, syncMetaFile), data)
 }
 
 func writeFileAtomic(path string, data []byte) error {

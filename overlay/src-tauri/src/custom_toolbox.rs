@@ -137,6 +137,9 @@ struct RuntimeContext {
     clash_sidecar_ipc: String,
     config_path: String,
     profile_name: String,
+    webdav_url: String,
+    webdav_username: String,
+    webdav_password: String,
 }
 
 async fn collect_runtime_context() -> RuntimeContext {
@@ -178,6 +181,11 @@ async fn collect_runtime_context() -> RuntimeContext {
         })
         .unwrap_or_default();
 
+    let verge = Config::verge().await.data_arc();
+    let webdav_url = verge.webdav_url.clone().unwrap_or_default();
+    let webdav_username = verge.webdav_username.clone().unwrap_or_default();
+    let webdav_password = verge.webdav_password.clone().unwrap_or_default();
+
     RuntimeContext {
         data_dir,
         clash_api,
@@ -186,6 +194,9 @@ async fn collect_runtime_context() -> RuntimeContext {
         clash_sidecar_ipc,
         config_path,
         profile_name,
+        webdav_url,
+        webdav_username,
+        webdav_password,
     }
 }
 
@@ -369,6 +380,9 @@ pub async fn ensure_started() -> CustomToolboxInfo {
             };
             guard.child = Some(child);
             guard.info = Some(info.clone());
+            drop(guard);
+            // 通过本地 Token 保护的 /api/context 传递敏感字段（如 WebDAV 密码），不经命令行参数暴露
+            sync_context_async();
             info
         }
         Ok(Err(err)) => {
@@ -401,32 +415,44 @@ pub fn init_async() {
     });
 }
 
+async fn push_context_now() -> Result<(), String> {
+    let Some(info) = check_existing_running() else {
+        return Err("verge-toolbox sidecar is not running".to_owned());
+    };
+    let ctx = collect_runtime_context().await;
+    let url = format!("http://127.0.0.1:{}/api/context", info.port);
+    let body = serde_json::json!({
+        "profile": ctx.profile_name,
+        "clash_api": ctx.clash_api,
+        "clash_secret": ctx.clash_secret,
+        "clash_service_ipc": ctx.clash_service_ipc,
+        "clash_sidecar_ipc": ctx.clash_sidecar_ipc,
+        "config_path": ctx.config_path,
+        "webdav_url": ctx.webdav_url,
+        "webdav_username": ctx.webdav_username,
+        "webdav_password": ctx.webdav_password,
+    });
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|e| format!("failed to build HTTP client: {e}"))?;
+    let resp = client
+        .post(&url)
+        .header("X-Toolbox-Token", &info.token)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("failed to sync context: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("sidecar rejected context sync: HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
 pub fn sync_context_async() {
     AsyncHandler::spawn(|| async {
-        let Some(info) = check_existing_running() else {
-            return;
-        };
-        let ctx = collect_runtime_context().await;
-        let url = format!("http://127.0.0.1:{}/api/context", info.port);
-        let body = serde_json::json!({
-            "profile": ctx.profile_name,
-            "clash_api": ctx.clash_api,
-            "clash_secret": ctx.clash_secret,
-            "clash_service_ipc": ctx.clash_service_ipc,
-            "clash_sidecar_ipc": ctx.clash_sidecar_ipc,
-            "config_path": ctx.config_path,
-        });
-        let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(3)).build() else {
-            return;
-        };
-        if let Err(err) = client
-            .post(&url)
-            .header("X-Toolbox-Token", &info.token)
-            .json(&body)
-            .send()
-            .await
-        {
-            logging!(warn, Type::Setup, "[verge-toolbox] failed to sync context: {err}");
+        if let Err(err) = push_context_now().await {
+            logging!(warn, Type::Setup, "[verge-toolbox] {err}");
         }
     });
 }
@@ -520,4 +546,11 @@ pub fn hide_main_window_reliably(window: &tauri::WebviewWindow) {
 #[specta::specta]
 pub async fn get_custom_toolbox_info() -> Result<CustomToolboxInfo, String> {
     Ok(ensure_started().await)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn sync_custom_toolbox_context() -> Result<(), String> {
+    let _ = ensure_started().await;
+    push_context_now().await
 }

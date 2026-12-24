@@ -19,13 +19,17 @@ import (
 
 // RuntimeContext 保存 Verge 主进程同步过来的运行时上下文信息。
 type RuntimeContext struct {
-	Profile         string `json:"profile"`
-	ClashAPI        string `json:"clash_api"`
-	ClashSecret     string `json:"clash_secret,omitempty"`
-	ClashServiceIPC string `json:"clash_service_ipc,omitempty"`
-	ClashSidecarIPC string `json:"clash_sidecar_ipc,omitempty"`
-	ConfigPath      string `json:"config_path"`
-	UpdatedAt       string `json:"updated_at"`
+	Profile          string `json:"profile"`
+	ClashAPI         string `json:"clash_api"`
+	ClashSecret      string `json:"clash_secret,omitempty"`
+	ClashServiceIPC  string `json:"clash_service_ipc,omitempty"`
+	ClashSidecarIPC  string `json:"clash_sidecar_ipc,omitempty"`
+	ConfigPath       string `json:"config_path"`
+	WebDAVURL        string `json:"webdav_url,omitempty"`
+	WebDAVUsername   string `json:"webdav_username,omitempty"`
+	WebDAVPassword   string `json:"webdav_password,omitempty"`
+	WebDAVConfigured bool   `json:"webdav_configured,omitempty"`
+	UpdatedAt        string `json:"updated_at"`
 }
 
 // Config 保存 Sidecar HTTP 服务初始化配置。
@@ -88,6 +92,15 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("/api/speedtest/packetloss/stream", s.handleSpeedTestPacketLossStream)
 	mux.HandleFunc("/api/speedtest/packetloss/status", s.handleSpeedTestPacketLossStatus)
 	mux.HandleFunc("/api/speedtest/packetloss/cancel", s.handleSpeedTestPacketLossCancel)
+	mux.HandleFunc("/api/speedtest/packetloss/history", s.handleSpeedTestPacketLossHistory)
+	mux.HandleFunc("/api/speedtest/packetloss/history/clear", s.handleSpeedTestPacketLossHistoryClear)
+	mux.HandleFunc("/api/speedtest/monitor/settings", s.handleSpeedTestMonitorSettings)
+	mux.HandleFunc("/api/speedtest/monitor/status", s.handleSpeedTestMonitorStatus)
+	mux.HandleFunc("/api/speedtest/monitor/samples", s.handleSpeedTestMonitorSamples)
+	mux.HandleFunc("/api/speedtest/monitor/probe-now", s.handleSpeedTestMonitorProbeNow)
+	mux.HandleFunc("/api/speedtest/monitor/clear", s.handleSpeedTestMonitorClear)
+	mux.HandleFunc("/api/speedtest/sync/status", s.handleSpeedTestSyncStatus)
+	mux.HandleFunc("/api/speedtest/sync/now", s.handleSpeedTestSyncNow)
 
 	// IP 信息与风险检测接口
 	mux.HandleFunc("/api/ip/info", s.handleIPInfo)
@@ -119,13 +132,18 @@ func (s *Server) Handler() http.Handler {
 	return s.handler
 }
 
-// ContextSnapshot 返回当前运行时上下文的只读副本（脱敏 Secret）。
+// ContextSnapshot 返回当前运行时上下文的只读副本（脱敏 Secret 与 WebDAV 凭证）。
 func (s *Server) ContextSnapshot() RuntimeContext {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	snap := s.ctx
 	if snap.ClashSecret != "" {
 		snap.ClashSecret = "***"
+	}
+	snap.WebDAVConfigured = snap.WebDAVURL != "" && snap.WebDAVUsername != "" && snap.WebDAVPassword != ""
+	snap.WebDAVPassword = ""
+	if snap.WebDAVPassword != "" {
+		snap.WebDAVPassword = "***"
 	}
 	return snap
 }
@@ -229,6 +247,9 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 			ClashServiceIPC *string `json:"clash_service_ipc"`
 			ClashSidecarIPC *string `json:"clash_sidecar_ipc"`
 			ConfigPath      *string `json:"config_path"`
+			WebDAVURL       *string `json:"webdav_url"`
+			WebDAVUsername  *string `json:"webdav_username"`
+			WebDAVPassword  *string `json:"webdav_password"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -253,6 +274,15 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		if req.ConfigPath != nil {
 			s.ctx.ConfigPath = *req.ConfigPath
 		}
+		if req.WebDAVURL != nil {
+			s.ctx.WebDAVURL = *req.WebDAVURL
+		}
+		if req.WebDAVUsername != nil {
+			s.ctx.WebDAVUsername = *req.WebDAVUsername
+		}
+		if req.WebDAVPassword != nil {
+			s.ctx.WebDAVPassword = *req.WebDAVPassword
+		}
 		s.ctx.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		nextAPI := s.ctx.ClashAPI
 		nextSecret := s.ctx.ClashSecret
@@ -260,6 +290,11 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		nextConfigPath := s.ctx.ConfigPath
 		nextServiceIPC := s.ctx.ClashServiceIPC
 		nextSidecarIPC := s.ctx.ClashSidecarIPC
+		nextWebDAV := speedtest.WebDAVConfig{
+			URL:      s.ctx.WebDAVURL,
+			Username: s.ctx.WebDAVUsername,
+			Password: s.ctx.WebDAVPassword,
+		}
 		s.mu.Unlock()
 
 		if s.cfg.TrafficWatcher != nil {
@@ -269,6 +304,9 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.cfg.ProxyMgr != nil {
 			s.cfg.ProxyMgr.UpdateContextWithIPC(nextAPI, nextSecret, nextConfigPath, nextServiceIPC, nextSidecarIPC)
+		}
+		if s.cfg.SpeedTest != nil && (req.WebDAVURL != nil || req.WebDAVUsername != nil || req.WebDAVPassword != nil) {
+			s.cfg.SpeedTest.SetWebDAVConfig(nextWebDAV)
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "context": s.ContextSnapshot()})
@@ -494,12 +532,13 @@ func (s *Server) handleSpeedTestHistory(w http.ResponseWriter, r *http.Request) 
 			"records": s.cfg.SpeedTest.History(),
 		})
 	case http.MethodDelete:
-		ts, err := strconv.ParseInt(r.URL.Query().Get("time"), 10, 64)
-		if err != nil || ts <= 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid time parameter"})
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		ts, _ := strconv.ParseInt(r.URL.Query().Get("time"), 10, 64)
+		if id == "" && ts <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid id or time parameter"})
 			return
 		}
-		records, err := s.cfg.SpeedTest.DeleteHistory(ts)
+		records, err := s.cfg.SpeedTest.DeleteHistoryByID(id, ts)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -612,6 +651,165 @@ func (s *Server) handleSpeedTestPacketLossCancel(w http.ResponseWriter, r *http.
 	}
 	cancelled := s.cfg.SpeedTest.CancelPacketLoss()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": cancelled})
+}
+
+func (s *Server) handleSpeedTestPacketLossHistory(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"records": s.cfg.SpeedTest.PacketLossHistory(),
+		})
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		ts, _ := strconv.ParseInt(r.URL.Query().Get("time"), 10, 64)
+		if id == "" && ts <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid id or time parameter"})
+			return
+		}
+		records, err := s.cfg.SpeedTest.DeletePacketLossHistory(id, ts)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "records": records})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleSpeedTestPacketLossHistoryClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	if err := s.cfg.SpeedTest.ClearPacketLossHistory(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "records": []speedtest.PacketLossRecord{}})
+}
+
+func (s *Server) handleSpeedTestMonitorSettings(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"settings": s.cfg.SpeedTest.MonitorSettings()})
+	case http.MethodPost:
+		var cfg speedtest.MonitorSettings
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&cfg); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		saved, err := s.cfg.SpeedTest.UpdateMonitorSettings(cfg)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"settings": saved})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleSpeedTestMonitorStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.SpeedTest.MonitorStatus())
+}
+
+func (s *Server) handleSpeedTestMonitorSamples(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	q := r.URL.Query()
+	hours, _ := strconv.Atoi(q.Get("hours"))
+	res := s.cfg.SpeedTest.QueryMonitorSamples(hours, q.Get("device"), q.Get("proxy"))
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleSpeedTestMonitorProbeNow(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	sample, err := s.cfg.SpeedTest.TriggerMonitorProbeNow(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sample": sample})
+}
+
+func (s *Server) handleSpeedTestMonitorClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	if err := s.cfg.SpeedTest.ClearMonitorSamples(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSpeedTestSyncStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.cfg.SpeedTest.SyncStatus())
+}
+
+func (s *Server) handleSpeedTestSyncNow(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if s.cfg.SpeedTest == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
+		return
+	}
+	res, err := s.cfg.SpeedTest.SyncWebDAV(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleIPInfo(w http.ResponseWriter, r *http.Request) {

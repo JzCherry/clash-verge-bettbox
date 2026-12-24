@@ -40,6 +40,7 @@ import { SpeedTestHistoryDialog } from '@/custom/components/speedtest/history-di
 import { LiveChart, type SpeedPoint } from '@/custom/components/speedtest/live-chart'
 import { OutboundPickerDialog } from '@/custom/components/speedtest/outbound-picker'
 import { PacketLossCard } from '@/custom/components/speedtest/packet-loss-card'
+import { PacketLossMonitorCard } from '@/custom/components/speedtest/packet-loss-monitor-card'
 import { SpeedTestSettingsDialog } from '@/custom/components/speedtest/settings-dialog'
 import { formatBytes } from '@/custom/components/traffic/format'
 import { useCustomMessages } from '@/custom/i18n'
@@ -468,6 +469,8 @@ export const SpeedTestPage = () => {
           outboundLabel={outboundLabel}
           speedTestRunning={state.running}
         />
+
+        <PacketLossMonitorCard selectedProxy={selectedProxy} outboundLabel={outboundLabel} />
       </Stack>
 
       <OutboundPickerDialog

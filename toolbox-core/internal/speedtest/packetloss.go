@@ -962,9 +962,24 @@ func (s *Service) StartPacketLoss(params PacketLossParams) PacketLossState {
 		}
 		defer handle.Close()
 
-		runPacketLossWithHandle(ctx, runID, handle, params, func(st PacketLossState) {
+		final := runPacketLossWithHandle(ctx, runID, handle, params, func(st PacketLossState) {
 			s.broadcastPacketLoss(st)
 		})
+		if final.Error == "" && final.Sent > 0 {
+			compact := clonePacketLossState(final)
+			compact.Packets = nil
+			dev := s.EffectiveDeviceName()
+			s.storeMu.Lock()
+			_, _ = s.store.AppendPacketLossHistory(PacketLossRecord{
+				ID:     generateRecordID("pl"),
+				Time:   time.Now().UnixMilli(),
+				Device: dev,
+				Proxy:  params.Proxy,
+				Result: compact,
+			})
+			s.storeMu.Unlock()
+			s.TriggerAutoSyncAsync()
+		}
 		s.clearPacketLossCancel(runID)
 	}()
 
