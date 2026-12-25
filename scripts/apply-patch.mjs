@@ -294,8 +294,12 @@ patchTextFile('src/hooks/use-visibility.ts', (src) => {
 })
 
 patchTextFile('src-tauri/src/ipc.rs', (src) => {
+  const cleaned = src.replace(
+    /^[ \t]*crate::custom_(?:toolbox|updater)::[^\n]*\/\/ \[custom-toolbox\]\n/gm,
+    '',
+  )
   return insertAfterAnchor(
-    src,
+    cleaned,
     '            cmd::check_media_unlock_item,\n',
     [
       '            crate::custom_toolbox::get_custom_toolbox_info, // [custom-toolbox]',

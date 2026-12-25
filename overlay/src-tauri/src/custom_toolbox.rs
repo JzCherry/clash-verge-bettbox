@@ -182,9 +182,9 @@ async fn collect_runtime_context() -> RuntimeContext {
         .unwrap_or_default();
 
     let verge = Config::verge().await.data_arc();
-    let webdav_url = verge.webdav_url.clone().unwrap_or_default();
-    let webdav_username = verge.webdav_username.clone().unwrap_or_default();
-    let webdav_password = verge.webdav_password.clone().unwrap_or_default();
+    let webdav_url = verge.webdav_url.as_deref().unwrap_or_default().to_owned();
+    let webdav_username = verge.webdav_username.as_deref().unwrap_or_default().to_owned();
+    let webdav_password = verge.webdav_password.as_deref().unwrap_or_default().to_owned();
 
     RuntimeContext {
         data_dir,
