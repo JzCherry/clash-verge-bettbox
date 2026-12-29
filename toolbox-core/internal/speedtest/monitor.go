@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -17,11 +18,15 @@ import (
 const (
 	monitorPeriodicPackets    = 20
 	monitorBurstPackets       = 30
+	monitorHTTPPackets        = 12
+	monitorHTTPBurstPackets   = 12
 	monitorDirectPackets      = 15
 	monitorDirectBurstPackets = 10
 	monitorProbeIntervalMs    = 60
+	monitorHTTPIntervalMs     = 200
 	monitorDirectIntervalMs   = 130
 	monitorProbeTimeoutMs     = 1200
+	monitorHTTPTimeoutMs      = 2500
 	monitorMinFlushPackets    = 5
 	monitorMaxConcurrency     = 4
 	monitorDirectCacheTTL     = 20 * time.Second
@@ -442,7 +447,12 @@ func (s *Service) probeMonitorBatch(ctx context.Context, cfg MonitorSettings) ([
 }
 
 func (s *Service) probeMonitorTarget(ctx context.Context, cfg MonitorSettings, proxy string, cycleTime int64) (MonitorSample, bool, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	isHTTPMode := cfg.ProbeProtocol == MonitorProbeHTTP
+	ctxTimeout := 30 * time.Second
+	if isHTTPMode {
+		ctxTimeout = 45 * time.Second
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, ctxTimeout)
 	defer cancel()
 
 	handle, err := s.proxyMgr.ResolveDialer(probeCtx, proxy)
@@ -451,13 +461,22 @@ func (s *Service) probeMonitorTarget(ctx context.Context, cfg MonitorSettings, p
 	}
 	defer handle.Close()
 
-	st := runPacketLossWithHandle(probeCtx, 0, handle, PacketLossParams{
+	params := PacketLossParams{
 		Proxy:      proxy,
 		Count:      monitorPeriodicPackets,
 		IntervalMs: monitorProbeIntervalMs,
 		TimeoutMs:  monitorProbeTimeoutMs,
 		Target:     cfg.Target,
-	}, nil)
+	}
+	if isHTTPMode {
+		params.Count = monitorHTTPPackets
+		params.IntervalMs = monitorHTTPIntervalMs
+		params.TimeoutMs = monitorHTTPTimeoutMs
+		params.ProbeMode = PacketLossModeHTTP
+		params.HTTPURL = cfg.HTTPTarget
+	}
+
+	st := runPacketLossWithHandle(probeCtx, 0, handle, params, nil)
 	if st.Error != "" && st.Sent == 0 {
 		return MonitorSample{}, handle.Direct, errSpeedTestBlocked
 	}
@@ -474,13 +493,12 @@ func (s *Service) probeMonitorTarget(ctx context.Context, cfg MonitorSettings, p
 
 	// 异常丢包自动补测复核，避免偶发瞬时抖动误报
 	if cfg.BurstVerify && st.LossRate > cfg.AlertThreshold && probeCtx.Err() == nil {
-		st2 := runPacketLossWithHandle(probeCtx, 0, handle, PacketLossParams{
-			Proxy:      proxy,
-			Count:      monitorBurstPackets,
-			IntervalMs: monitorProbeIntervalMs,
-			TimeoutMs:  monitorProbeTimeoutMs,
-			Target:     cfg.Target,
-		}, nil)
+		burstParams := params
+		burstParams.Count = monitorBurstPackets
+		if isHTTPMode {
+			burstParams.Count = monitorHTTPBurstPackets
+		}
+		st2 := runPacketLossWithHandle(probeCtx, 0, handle, burstParams, nil)
 		if st2.Sent > 0 {
 			burstVerified = true
 			totalSent = st.Sent + st2.Sent
@@ -760,6 +778,7 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 		pc       net.PacketConn
 		remote   net.Addr
 		httpURL  string
+		httpMeth string
 		httpCli  *http.Client
 		udpMode  bool
 		probeStr string
@@ -795,6 +814,30 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 		}
 		handle = h
 		s.setMonitorError("")
+
+		// 若显式选择 HTTPS 端到端探测模式，直接复用连接访问指定国外网站
+		if cfg.ProbeProtocol == MonitorProbeHTTP {
+			udpMode = false
+			probeStr = PacketLossModeHTTP
+			u, m, _ := resolveHTTPProbeSpec(cfg.HTTPTarget, h.Direct)
+			httpURL = u
+			httpMeth = m
+			target = u
+			tr := &http.Transport{
+				DialContext:         h.Dial,
+				DisableKeepAlives:   false,
+				MaxIdleConnsPerHost: 2,
+				IdleConnTimeout:     60 * time.Second,
+			}
+			httpCli = &http.Client{
+				Transport: tr,
+				CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+					return http.ErrUseLastResponse
+				},
+			}
+			return true
+		}
+
 		if h.SupportUDP && h.ListenUDP != nil {
 			if cands, err := resolveSTUNCandidates(cfg.Target, h.Direct); err == nil {
 				if cand, conn, addr, _, ok := preflightSTUN(ctx, h, cands); ok {
@@ -816,6 +859,7 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 			urls = httpLossProbeURLsDirect
 		}
 		httpURL = urls[0]
+		httpMeth = http.MethodGet
 		target = httpURL
 		tr := &http.Transport{
 			DialContext:       h.Dial,
@@ -827,7 +871,11 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 
 	probeSingle := func() (rttMs float64, ok bool) {
 		seq++
-		timeout := time.Duration(monitorProbeTimeoutMs) * time.Millisecond
+		timeoutMs := monitorProbeTimeoutMs
+		if cfg.ProbeProtocol == MonitorProbeHTTP {
+			timeoutMs = monitorHTTPTimeoutMs
+		}
+		timeout := time.Duration(timeoutMs) * time.Millisecond
 		if udpMode && pc != nil && remote != nil {
 			pkt := buildSTUNBindingRequest(nonce, seq)
 			start := time.Now()
@@ -852,19 +900,25 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 			return 0, false
 		}
 		if httpCli != nil && httpURL != "" {
+			method := httpMeth
+			if method == "" {
+				method = http.MethodGet
+			}
 			reqCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			start := time.Now()
-			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, httpURL, nil)
+			req, err := http.NewRequestWithContext(reqCtx, method, httpURL, nil)
 			if err != nil {
 				return 0, false
 			}
+			req.Header.Set("User-Agent", "ClashBox-Monitor/1.0")
 			resp, err := httpCli.Do(req)
 			if err != nil {
 				return 0, false
 			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
 			_ = resp.Body.Close()
-			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			if resp.StatusCode >= 200 && (resp.StatusCode < 400 || (cfg.ProbeProtocol == MonitorProbeHTTP && resp.StatusCode < 500)) {
 				return round2(float64(time.Since(start).Microseconds()) / 1000.0), true
 			}
 		}

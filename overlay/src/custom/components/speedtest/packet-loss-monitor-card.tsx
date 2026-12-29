@@ -24,6 +24,7 @@ import {
   Select,
   Stack,
   Switch,
+  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
@@ -34,6 +35,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
   type MonitorMode,
+  type MonitorProbeProtocol,
   type MonitorQueryResult,
   type MonitorSettings,
   type MonitorStatus,
@@ -54,6 +56,36 @@ interface PacketLossMonitorCardProps {
   outboundLabel: string
 }
 
+const HTTP_TARGET_PRESETS = [
+  { value: 'google', label: 'Google' },
+  { value: 'youtube', label: 'YouTube' },
+  { value: 'github', label: 'GitHub' },
+  { value: 'openai', label: 'OpenAI' },
+  { value: 'cloudflare', label: 'Cloudflare' },
+] as const
+
+const HTTP_PRESET_VALUES = new Set<string>(HTTP_TARGET_PRESETS.map((p) => p.value))
+
+const compactSelectSx = (height = 28) => ({
+  height,
+  fontSize: 12,
+  '& .MuiSelect-select': {
+    py: 0,
+    pl: 1.25,
+    pr: '28px !important',
+    height: `${height}px`,
+    minHeight: 'unset !important',
+    display: 'flex',
+    alignItems: 'center',
+    boxSizing: 'border-box',
+    lineHeight: 1.2,
+  },
+  '& .MuiSelect-icon': {
+    right: 6,
+    fontSize: 18,
+  },
+})
+
 const DEFAULT_MON_SETTINGS: MonitorSettings = {
   enabled: false,
   mode: 'periodic',
@@ -63,6 +95,8 @@ const DEFAULT_MON_SETTINGS: MonitorSettings = {
   proxy: '',
   proxies: [],
   target: 'auto',
+  probe_protocol: 'auto',
+  http_target: 'google',
   compare_direct: false,
   burst_verify: true,
   alert_threshold: 2.0,
@@ -111,6 +145,8 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
   const [nodesDialogOpen, setNodesDialogOpen] = useState(false)
   const [probing, setProbing] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [customHttpMode, setCustomHttpMode] = useState(false)
+  const [customHttpDraft, setCustomHttpDraft] = useState('')
   const [err, setErr] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
@@ -120,7 +156,14 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
         fetchMonitorStatus(),
         fetchMonitorSamples(hours, deviceFilter),
       ])
-      if (cfgRes?.settings) setSettings(cfgRes.settings)
+      if (cfgRes?.settings) {
+        setSettings(cfgRes.settings)
+        const ht = (cfgRes.settings.http_target ?? '').trim()
+        if (ht && !HTTP_PRESET_VALUES.has(ht.toLowerCase())) {
+          setCustomHttpMode(true)
+          setCustomHttpDraft(ht)
+        }
+      }
       if (stRes) setStatus(stRes)
       if (qRes) setQuery(qRes)
     } catch (e) {
@@ -184,6 +227,31 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
   }
 
   const configuredProxies = useMemo(() => getConfiguredProxies(settings), [settings])
+  const probeProtocol: MonitorProbeProtocol = settings.probe_protocol === 'http' ? 'http' : 'auto'
+  const httpTargetVal = (settings.http_target ?? 'google').trim() || 'google'
+  const isCustomHttpSelected = customHttpMode || !HTTP_PRESET_VALUES.has(httpTargetVal.toLowerCase())
+  const currentTargetLabel = useMemo(() => {
+    if (probeProtocol === 'http') {
+      const preset = HTTP_TARGET_PRESETS.find((p) => p.value === httpTargetVal.toLowerCase())
+      if (preset) return preset.label
+      return httpTargetVal.replace(/^https?:\/\//i, '').split('/')[0] || httpTargetVal
+    }
+    switch (settings.target) {
+      case 'google':
+        return 'Google STUN'
+      case 'cloudflare':
+        return 'Cloudflare STUN'
+      default:
+        return 'Cloudflare / Google STUN'
+    }
+  }, [probeProtocol, httpTargetVal, settings.target])
+
+  const orderedQueryProxies = useMemo(() => {
+    const cfgSet = new Set(configuredProxies)
+    const active = query.proxies.filter((p) => cfgSet.has(p))
+    const rest = query.proxies.filter((p) => !cfgSet.has(p))
+    return [...active, ...rest]
+  }, [configuredProxies, query.proxies])
 
   // Deterministic node color order: configured first, then historical
   const nodeOrder = useMemo(() => {
@@ -362,7 +430,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             {msg.speedtest.monSubtitle}
           </Typography>
 
-          {/* 监控配置栏 */}
+          {/* 监控配置栏（第 1 行：采样调度与节点） */}
           <Stack
             direction="row"
             spacing={1}
@@ -392,7 +460,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
                   onChange={(e) =>
                     void saveSettings({ ...settings, interval_minutes: Number(e.target.value) })
                   }
-                  sx={{ height: 28, fontSize: 12 }}
+                  sx={compactSelectSx(28)}
                 >
                   {[1, 5, 10, 15].map((n) => (
                     <MenuItem key={n} value={n} sx={{ fontSize: 12 }}>
@@ -408,7 +476,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
                   onChange={(e) =>
                     void saveSettings({ ...settings, continuous_sec: Number(e.target.value) })
                   }
-                  sx={{ height: 28, fontSize: 12 }}
+                  sx={compactSelectSx(28)}
                 >
                   {[2, 3, 5].map((n) => (
                     <MenuItem key={n} value={n} sx={{ fontSize: 12 }}>
@@ -436,7 +504,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
                 onChange={(e) =>
                   void saveSettings({ ...settings, alert_threshold: Number(e.target.value) })
                 }
-                sx={{ height: 28, fontSize: 12 }}
+                sx={compactSelectSx(28)}
               >
                 {[1, 2, 5, 10].map((n) => (
                   <MenuItem key={n} value={n} sx={{ fontSize: 12 }}>
@@ -479,6 +547,123 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
                 }
               />
             )}
+          </Stack>
+
+          {/* 监控配置栏（第 2 行：端到端探测协议与国外网站目标） */}
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}
+          >
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={probeProtocol}
+              onChange={(_e, val: MonitorProbeProtocol | null) => {
+                if (val) void saveSettings({ ...settings, probe_protocol: val })
+              }}
+              sx={{ height: 28 }}
+            >
+              <ToggleButton value="auto" sx={{ px: 1.1, py: 0, fontSize: 11.5 }}>
+                {msg.speedtest.monProtoUDP}
+              </ToggleButton>
+              <ToggleButton value="http" sx={{ px: 1.1, py: 0, fontSize: 11.5 }}>
+                {msg.speedtest.monProtoHTTP}
+              </ToggleButton>
+            </ToggleButtonGroup>
+
+            {probeProtocol === 'auto' ? (
+              <FormControl size="small" sx={{ minWidth: 122 }}>
+                <Select
+                  value={
+                    settings.target === 'cloudflare' || settings.target === 'google'
+                      ? settings.target
+                      : 'auto'
+                  }
+                  onChange={(e) =>
+                    void saveSettings({
+                      ...settings,
+                      target: e.target.value as MonitorSettings['target'],
+                    })
+                  }
+                  sx={compactSelectSx(28)}
+                >
+                  <MenuItem value="auto" sx={{ fontSize: 12 }}>
+                    {msg.speedtest.plTargetAuto}
+                  </MenuItem>
+                  <MenuItem value="cloudflare" sx={{ fontSize: 12 }}>
+                    {msg.speedtest.plTargetCloudflare}
+                  </MenuItem>
+                  <MenuItem value="google" sx={{ fontSize: 12 }}>
+                    {msg.speedtest.plTargetGoogle}
+                  </MenuItem>
+                </Select>
+              </FormControl>
+            ) : (
+              <>
+                <FormControl size="small" sx={{ minWidth: 120 }}>
+                  <Select
+                    value={isCustomHttpSelected ? '__custom__' : httpTargetVal.toLowerCase()}
+                    onChange={(e) => {
+                      const v = String(e.target.value)
+                      if (v === '__custom__') {
+                        setCustomHttpMode(true)
+                        setCustomHttpDraft(
+                          HTTP_PRESET_VALUES.has(httpTargetVal.toLowerCase()) ? '' : httpTargetVal,
+                        )
+                      } else {
+                        setCustomHttpMode(false)
+                        void saveSettings({ ...settings, http_target: v })
+                      }
+                    }}
+                    sx={compactSelectSx(28)}
+                  >
+                    {HTTP_TARGET_PRESETS.map((p) => (
+                      <MenuItem key={p.value} value={p.value} sx={{ fontSize: 12 }}>
+                        {p.label}
+                      </MenuItem>
+                    ))}
+                    <MenuItem value="__custom__" sx={{ fontSize: 12 }}>
+                      {msg.speedtest.monHttpTargetCustom}
+                    </MenuItem>
+                  </Select>
+                </FormControl>
+
+                {isCustomHttpSelected && (
+                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                    <TextField
+                      size="small"
+                      placeholder={msg.speedtest.monHttpUrlPlaceholder}
+                      value={customHttpDraft}
+                      onChange={(e) => setCustomHttpDraft(e.target.value)}
+                      sx={{
+                        width: { xs: 180, sm: 230 },
+                        '& .MuiInputBase-root': { height: 28, fontSize: 12 },
+                        '& .MuiInputBase-input': { py: 0, px: 1 },
+                      }}
+                    />
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={
+                        !customHttpDraft.trim().startsWith('http://') &&
+                        !customHttpDraft.trim().startsWith('https://')
+                      }
+                      onClick={() =>
+                        void saveSettings({ ...settings, http_target: customHttpDraft.trim() })
+                      }
+                      sx={{ height: 28, minWidth: 52, fontSize: 11.5, px: 1 }}
+                    >
+                      {msg.speedtest.monHttpUrlApply}
+                    </Button>
+                  </Stack>
+                )}
+              </>
+            )}
+
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
+              {msg.speedtest.monPathHintFmt.replace('{t}', currentTargetLabel)}
+            </Typography>
           </Stack>
 
           {(err || status?.last_error) && (
@@ -575,12 +760,13 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             </ToggleButtonGroup>
 
             {query.devices.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: 120 }}>
+              <FormControl size="small" sx={{ minWidth: 128 }}>
                 <Select
                   displayEmpty
                   value={deviceFilter}
                   onChange={(e) => setDeviceFilter(e.target.value)}
-                  sx={{ height: 26, fontSize: 11.5 }}
+                  renderValue={(val) => (val ? String(val) : msg.speedtest.syncAllDevices)}
+                  sx={compactSelectSx(28)}
                 >
                   <MenuItem value="" sx={{ fontSize: 12 }}>
                     {msg.speedtest.syncAllDevices}
@@ -596,44 +782,45 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
           </Stack>
 
           {/* 多节点视图快速切换条 */}
-          {query.proxies.length > 1 && (
+          {orderedQueryProxies.length > 1 && (
             <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75, alignItems: 'center' }}>
               <Chip
                 size="small"
                 clickable
                 color={activeProxy === '' ? 'primary' : 'default'}
                 variant={activeProxy === '' ? 'filled' : 'outlined'}
-                label={msg.speedtest.monNodesAllCompareFmt.replace('{n}', String(query.proxies.length))}
+                label={msg.speedtest.monNodesAllCompareFmt.replace('{n}', String(orderedQueryProxies.length))}
                 onClick={() => setActiveProxy('')}
                 sx={{ height: 24, fontSize: 11.5 }}
               />
-              {query.proxies.map((proxy) => {
+              {orderedQueryProxies.map((proxy) => {
                 const idx = Math.max(0, nodeOrder.indexOf(proxy))
                 const dotColor = proxyColorAt(idx)
                 const st = perNodeStats.get(proxy)
                 const isActive = activeProxy === proxy
                 return (
-                  <Chip
-                    key={proxy}
-                    size="small"
-                    clickable
-                    color={isActive ? 'primary' : 'default'}
-                    variant={isActive ? 'filled' : 'outlined'}
-                    icon={
-                      <Box
-                        sx={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          bgcolor: isActive ? 'primary.contrastText' : dotColor,
-                          ml: '6px !important',
-                        }}
-                      />
-                    }
-                    label={`${proxy}${st ? ` · ${st.avgLoss.toFixed(1)}%` : ''}`}
-                    onClick={() => setActiveProxy(isActive ? '' : proxy)}
-                    sx={{ height: 24, fontSize: 11.5, fontVariantNumeric: 'tabular-nums', maxWidth: 220 }}
-                  />
+                  <Tooltip key={proxy} title={proxy} arrow enterDelay={400}>
+                    <Chip
+                      size="small"
+                      clickable
+                      color={isActive ? 'primary' : 'default'}
+                      variant={isActive ? 'filled' : 'outlined'}
+                      icon={
+                        <Box
+                          sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            bgcolor: isActive ? 'primary.contrastText' : dotColor,
+                            ml: '6px !important',
+                          }}
+                        />
+                      }
+                      label={`${proxy}${st ? ` · ${st.avgLoss.toFixed(1)}%` : ''}`}
+                      onClick={() => setActiveProxy(isActive ? '' : proxy)}
+                      sx={{ height: 24, fontSize: 11.5, fontVariantNumeric: 'tabular-nums', maxWidth: 220 }}
+                    />
+                  </Tooltip>
                 )
               })}
             </Stack>

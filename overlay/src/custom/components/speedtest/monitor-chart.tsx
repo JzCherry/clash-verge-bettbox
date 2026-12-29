@@ -99,7 +99,7 @@ function calcMedian(arr: number[]): number {
   return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid]
 }
 
-function shortDirectTarget(target?: string): string {
+function shortTargetLabel(target?: string): string {
   if (!target) return ''
   const lower = target.toLowerCase()
   if (lower.includes('miwifi')) return 'miwifi'
@@ -108,8 +108,11 @@ function shortDirectTarget(target?: string): string {
   if (lower.includes('miui')) return 'miui'
   if (lower.includes('hicloud')) return 'huawei'
   if (lower.includes('vivo')) return 'vivo'
+  if (lower.includes('youtube')) return 'youtube'
+  if (lower.includes('github')) return 'github'
+  if (lower.includes('openai')) return 'openai'
   if (lower.includes('cloudflare')) return 'cloudflare'
-  if (lower.includes('google')) return 'google'
+  if (lower.includes('google') || lower.includes('gstatic')) return 'google'
   return target.replace(/^https?:\/\//, '').split('/')[0].split(':')[0]
 }
 
@@ -256,7 +259,7 @@ export const MonitorChart = ({
     }
     const crossesGap = (t1: number, t2: number) => gaps.some((g) => t1 <= g.start && t2 >= g.end)
 
-    // Build clusters for multi-node hover snapping
+    // Build clusters for multi-node hover snapping (deduplicate by proxy, keep latest sample in cluster)
     const clusters: MultiCluster[] = []
     for (const s of sorted) {
       const last = clusters[clusters.length - 1]
@@ -270,7 +273,14 @@ export const MonitorChart = ({
           directProbeMode: s.direct_probe_mode,
         })
       } else {
-        last.items.push(s)
+        const existIdx = last.items.findIndex((it) => it.proxy === s.proxy)
+        if (existIdx >= 0) {
+          if (s.time >= last.items[existIdx].time) {
+            last.items[existIdx] = s
+          }
+        } else {
+          last.items.push(s)
+        }
         if (s.has_direct && last.directLoss === undefined) {
           last.directLoss = s.direct_loss_rate ?? 0
           last.directRtt = (s.direct_avg_rtt ?? 0) > 0 ? s.direct_avg_rtt : undefined
@@ -574,44 +584,70 @@ export const MonitorChart = ({
         bgcolor: alpha(theme.palette.text.primary, isDark ? 0.03 : 0.015),
       }}
     >
-      {/* 顶部覆盖说明 & 可点击图例栏 */}
+      {/* 顶部覆盖说明 & 量程切换（第 1 行）+ 可点击图例栏（第 2 行，防止文字被挤压折行） */}
       <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1}
+        spacing={0.85}
         sx={{
-          justifyContent: 'space-between',
-          alignItems: { sm: 'center' },
           pb: 1,
           mb: 1,
           borderBottom: 1,
           borderColor: 'divider',
         }}
       >
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
-          <Typography variant="caption" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-            {msg.speedtest.monCoverageFmt
-              .replace('{n}', String(chartData.sorted.length))
-              .replace('{start}', fmtShortTime(chartData.minT, chartData.spanHours))
-              .replace('{end}', fmtShortTime(chartData.maxT, chartData.spanHours))
-              .replace('{dur}', fmtDuration(chartData.spanMs))}
-          </Typography>
-          {chartData.gaps.length > 0 && (
-            <Box
-              sx={{
-                px: 0.75,
-                py: 0.15,
-                borderRadius: 1,
-                border: 1,
-                borderColor: 'divider',
-                fontSize: 10.5,
-                color: 'text.secondary',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 0.5,
-              }}
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}
+        >
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+            <Typography
+              variant="caption"
+              sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
             >
-              {msg.speedtest.monGapBadge}
-            </Box>
+              {msg.speedtest.monCoverageFmt
+                .replace('{n}', String(chartData.sorted.length))
+                .replace('{start}', fmtShortTime(chartData.minT, chartData.spanHours))
+                .replace('{end}', fmtShortTime(chartData.maxT, chartData.spanHours))
+                .replace('{dur}', fmtDuration(chartData.spanMs))}
+            </Typography>
+            {chartData.gaps.length > 0 && (
+              <Box
+                sx={{
+                  px: 0.75,
+                  py: 0.15,
+                  borderRadius: 1,
+                  border: 1,
+                  borderColor: 'divider',
+                  fontSize: 10.5,
+                  color: 'text.secondary',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 0.5,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {msg.speedtest.monGapBadge}
+              </Box>
+            )}
+          </Stack>
+
+          {chartData.hasDirect && isVisible('directLoss') && (
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={scaleMode}
+              onChange={(_e, val: 'proxy-first' | 'full' | null) => {
+                if (val) setScaleMode(val)
+              }}
+              sx={{ height: 22 }}
+            >
+              <ToggleButton value="proxy-first" sx={{ px: 0.9, py: 0, fontSize: 10.5, lineHeight: 1 }}>
+                {msg.speedtest.monScaleProxyFirst}
+              </ToggleButton>
+              <ToggleButton value="full" sx={{ px: 0.9, py: 0, fontSize: 10.5, lineHeight: 1 }}>
+                {msg.speedtest.monScaleFull}
+              </ToggleButton>
+            </ToggleButtonGroup>
           )}
         </Stack>
 
@@ -706,25 +742,6 @@ export const MonitorChart = ({
                 />
               )}
             </>
-          )}
-
-          {chartData.hasDirect && isVisible('directLoss') && (
-            <ToggleButtonGroup
-              size="small"
-              exclusive
-              value={scaleMode}
-              onChange={(_e, val: 'proxy-first' | 'full' | null) => {
-                if (val) setScaleMode(val)
-              }}
-              sx={{ height: 22, ml: 0.5 }}
-            >
-              <ToggleButton value="proxy-first" sx={{ px: 0.85, py: 0, fontSize: 10.5, lineHeight: 1 }}>
-                {msg.speedtest.monScaleProxyFirst}
-              </ToggleButton>
-              <ToggleButton value="full" sx={{ px: 0.85, py: 0, fontSize: 10.5, lineHeight: 1 }}>
-                {msg.speedtest.monScaleFull}
-              </ToggleButton>
-            </ToggleButtonGroup>
           )}
         </Stack>
       </Stack>
@@ -912,39 +929,46 @@ export const MonitorChart = ({
                 })}
 
               {/* 告警阈值虚线 */}
-              {thresholdY !== null && (
-                <g>
-                  <line
-                    x1={PAD_L}
-                    y1={thresholdY}
-                    x2={chartWidth - PAD_R}
-                    y2={thresholdY}
-                    stroke={theme.palette.error.main}
-                    strokeOpacity={0.72}
-                    strokeDasharray="5 3"
-                    strokeWidth={1.25}
-                  />
-                  <rect
-                    x={chartWidth - PAD_R - 64}
-                    y={(thresholdY < LOSS_PAD_T + 15 ? thresholdY + 3 : thresholdY - 17)}
-                    width={62}
-                    height={15}
-                    rx={4}
-                    fill={theme.palette.background.paper}
-                    fillOpacity={0.86}
-                  />
-                  <text
-                    x={chartWidth - PAD_R - 4}
-                    y={(thresholdY < LOSS_PAD_T + 15 ? thresholdY + 14 : thresholdY - 5.5)}
-                    textAnchor="end"
-                    fontSize={10.5}
-                    fontWeight={600}
-                    fill={theme.palette.error.main}
-                  >
-                    {msg.speedtest.monThresholdFmt.replace('{n}', String(alertThreshold))}
-                  </text>
-                </g>
-              )}
+              {thresholdY !== null && (() => {
+                const bottomY = LOSS_PAD_T + chartData.lossDrawH
+                const badgeAbove = thresholdY >= LOSS_PAD_T + 20 || bottomY - thresholdY < 20
+                const rectY = badgeAbove ? Math.max(LOSS_PAD_T - 2, thresholdY - 19) : thresholdY + 4
+                return (
+                  <g>
+                    <line
+                      x1={PAD_L}
+                      y1={thresholdY}
+                      x2={chartWidth - PAD_R}
+                      y2={thresholdY}
+                      stroke={theme.palette.error.main}
+                      strokeOpacity={0.75}
+                      strokeDasharray="5 3"
+                      strokeWidth={1.25}
+                    />
+                    <rect
+                      x={chartWidth - PAD_R - 66}
+                      y={rectY}
+                      width={64}
+                      height={16}
+                      rx={4}
+                      fill={theme.palette.background.paper}
+                      fillOpacity={0.94}
+                      stroke={alpha(theme.palette.error.main, 0.35)}
+                      strokeWidth={0.8}
+                    />
+                    <text
+                      x={chartWidth - PAD_R - 34}
+                      y={rectY + 11.5}
+                      textAnchor="middle"
+                      fontSize={10.5}
+                      fontWeight={600}
+                      fill={theme.palette.error.main}
+                    >
+                      {msg.speedtest.monThresholdFmt.replace('{n}', String(alertThreshold))}
+                    </text>
+                  </g>
+                )
+              })()}
 
               {/* 国内直连丢包虚线与顶边超界徽标 */}
               {chartData.hasDirect && isVisible('directLoss') && (
@@ -1279,9 +1303,11 @@ export const MonitorChart = ({
                 ? theme.palette.warning.main
                 : theme.palette.error.main
           const tipW = 264
+          const estH = 216
           const left = hoverInfo.px + 14 + tipW > hoverInfo.stageW ? hoverInfo.px - tipW - 14 : hoverInfo.px + 14
-          const top = Math.max(8, Math.min(hoverInfo.stageH - 190, hoverInfo.py - 88))
-          const dLabel = shortDirectTarget(s.direct_target)
+          const top = Math.max(8, Math.min(hoverInfo.stageH - estH, hoverInfo.py - estH / 2))
+          const dLabel = shortTargetLabel(s.direct_target)
+          const pLabel = shortTargetLabel(s.target)
           return (
             <Box
               sx={{
@@ -1320,6 +1346,7 @@ export const MonitorChart = ({
                 <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
                   <Typography variant="caption" color="text.secondary" noWrap>
                     {s.proxy}
+                    {pLabel ? ` → ${pLabel}` : ''}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
                     {s.device || '-'}
@@ -1394,10 +1421,12 @@ export const MonitorChart = ({
         {hoverInfo?.cluster && (() => {
           const c = hoverInfo.cluster
           const sortedItems = c.items.slice().sort((a, b) => b.loss_rate - a.loss_rate || b.avg_rtt - a.avg_rtt)
+          const shownItems = sortedItems.slice(0, 8)
           const tipW = 268
+          const estH = 72 + shownItems.length * 22 + (c.directLoss !== undefined ? 28 : 0)
           const left = hoverInfo.px + 14 + tipW > hoverInfo.stageW ? hoverInfo.px - tipW - 14 : hoverInfo.px + 14
-          const top = Math.max(8, Math.min(hoverInfo.stageH - 180, hoverInfo.py - 70))
-          const dLabel = shortDirectTarget(c.directTarget)
+          const top = Math.max(8, Math.min(hoverInfo.stageH - estH, hoverInfo.py - estH / 2))
+          const dLabel = shortTargetLabel(c.directTarget)
           return (
             <Box
               sx={{
@@ -1421,7 +1450,7 @@ export const MonitorChart = ({
                   {fmtDateTime(c.time, chartData.hasShortSpan)}
                 </Typography>
                 <Stack spacing={0.35} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {sortedItems.slice(0, 8).map((item) => {
+                  {shownItems.map((item) => {
                     const dotColor = colorByProxy.get(item.proxy) ?? theme.palette.primary.main
                     const lColor =
                       item.loss_rate === 0

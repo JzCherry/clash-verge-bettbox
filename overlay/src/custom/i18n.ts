@@ -189,6 +189,14 @@ export interface CustomMessages {
     monTooltipDirectLoss: string
     monTooltipOooFmt: string
     monTooltipHint: string
+    monProtoLabel: string
+    monProtoUDP: string
+    monProtoHTTP: string
+    monHttpTargetCustom: string
+    monHttpUrlPlaceholder: string
+    monHttpUrlApply: string
+    monPathHintFmt: string
+    monTooltipTarget: string
     settingsTitle: string
     historyTitle: string
     historyEmpty: string
@@ -586,6 +594,14 @@ const ZH_CN: CustomMessages = {
     monTooltipDirectLoss: '国内直连',
     monTooltipOooFmt: '乱序 {n}',
     monTooltipHint: '在图表任意高度滑动可吸附最近采样点；点击图例可单独显隐曲线',
+    monProtoLabel: '探测协议',
+    monProtoUDP: 'UDP (STUN)',
+    monProtoHTTP: 'HTTPS (国外网站)',
+    monHttpTargetCustom: '自定义 URL',
+    monHttpUrlPlaceholder: '输入 https://... 探测地址',
+    monHttpUrlApply: '应用',
+    monPathHintFmt: '链路：本机 → 代理节点 → {t} → 返程',
+    monTooltipTarget: '探测目标',
     settingsTitle: '测速设置',
     historyTitle: '测速记录',
     historyEmpty: '暂无测速记录',
@@ -985,6 +1001,14 @@ const ZH_TW: CustomMessages = {
     monTooltipDirectLoss: '國內直連',
     monTooltipOooFmt: '亂序 {n}',
     monTooltipHint: '在圖表任意高度滑動可吸附最近採樣點；點擊圖例可單獨顯隱曲線',
+    monProtoLabel: '探測協定',
+    monProtoUDP: 'UDP (STUN)',
+    monProtoHTTP: 'HTTPS (國外網站)',
+    monHttpTargetCustom: '自訂 URL',
+    monHttpUrlPlaceholder: '輸入 https://... 探測網址',
+    monHttpUrlApply: '套用',
+    monPathHintFmt: '鏈路：本機 → 代理節點 → {t} → 返程',
+    monTooltipTarget: '探測目標',
     settingsTitle: '測速設定',
     historyTitle: '測速紀錄',
     historyEmpty: '暫無測速紀錄',
@@ -1385,6 +1409,14 @@ const EN_US: CustomMessages = {
     monTooltipDirectLoss: 'CN Direct',
     monTooltipOooFmt: 'OOO {n}',
     monTooltipHint: 'Hover anywhere on the chart to snap; click legend items to toggle series',
+    monProtoLabel: 'Protocol',
+    monProtoUDP: 'UDP (STUN)',
+    monProtoHTTP: 'HTTPS (Website)',
+    monHttpTargetCustom: 'Custom URL',
+    monHttpUrlPlaceholder: 'Enter https://... URL',
+    monHttpUrlApply: 'Apply',
+    monPathHintFmt: 'Path: Local → Proxy → {t} → Return',
+    monTooltipTarget: 'Target',
     settingsTitle: 'Speed Test Settings',
     historyTitle: 'Speed Test History',
     historyEmpty: 'No speed test records yet',

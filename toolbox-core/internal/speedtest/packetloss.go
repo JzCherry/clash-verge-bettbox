@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,9 +108,8 @@ func resolveSTUNCandidates(target string, direct bool) ([]stunCandidate, error) 
 	case "", "auto":
 		if direct {
 			return []stunCandidate{
-				{label: "miwifi", addr: stunTargetMiWiFi},
 				{label: "bilibili", addr: stunTargetBilibili},
-				{label: "qq", addr: stunTargetQQ},
+				{label: "miwifi", addr: stunTargetMiWiFi},
 				{label: "cloudflare", addr: stunTargetCloudflare},
 				{label: "google", addr: stunTargetGoogle},
 			}, nil
@@ -119,10 +120,9 @@ func resolveSTUNCandidates(target string, direct bool) ([]stunCandidate, error) 
 			{label: "miwifi", addr: stunTargetMiWiFi},
 		}, nil
 	case "domestic":
+		// 仅使用实测零限流的国内 STUN（miwifi 易限流假丢包、qq 无响应），不可达时自动降级至国内 HTTP 204
 		return []stunCandidate{
-			{label: "miwifi", addr: stunTargetMiWiFi},
 			{label: "bilibili", addr: stunTargetBilibili},
-			{label: "qq", addr: stunTargetQQ},
 		}, nil
 	case "cloudflare":
 		return []stunCandidate{{label: "cloudflare", addr: stunTargetCloudflare}}, nil
@@ -456,6 +456,40 @@ func preflightSTUN(ctx context.Context, handle *nodeproxy.DialerHandle, candidat
 	return stunCandidate{}, nil, nil, "", false
 }
 
+// resolveHTTPProbeSpec 将预设名或自定义 URL 解析为端到端 HTTPS 探测参数。
+func resolveHTTPProbeSpec(httpTarget string, direct bool) (targetURL, method, label string) {
+	if direct {
+		return "http://connect.rom.miui.com/generate_204", http.MethodGet, "miui"
+	}
+	raw := strings.TrimSpace(httpTarget)
+	switch strings.ToLower(raw) {
+	case "", "google":
+		return "https://www.google.com/generate_204", http.MethodGet, "google"
+	case "youtube":
+		return "https://www.youtube.com/generate_204", http.MethodGet, "youtube"
+	case "github":
+		return "https://github.com/favicon.ico", http.MethodHead, "github"
+	case "openai":
+		return "https://api.openai.com/v1/models", http.MethodGet, "openai"
+	case "cloudflare":
+		return "https://cp.cloudflare.com/generate_204", http.MethodGet, "cloudflare"
+	default:
+		lower := strings.ToLower(raw)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			lbl := "custom"
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				lbl = u.Host
+			}
+			m := http.MethodHead
+			if strings.Contains(lower, "generate_204") || strings.Contains(lower, "/api/") {
+				m = http.MethodGet
+			}
+			return raw, m, lbl
+		}
+		return "https://www.google.com/generate_204", http.MethodGet, "google"
+	}
+}
+
 func runPacketLossWithHandle(
 	ctx context.Context,
 	runID uint64,
@@ -481,6 +515,11 @@ func runPacketLossWithHandle(
 		}
 	}
 	push(clonePacketLossState(st))
+
+	// 显式指定 HTTP/HTTPS 端到端探测模式时跳过 UDP STUN 预检
+	if strings.EqualFold(strings.TrimSpace(params.ProbeMode), PacketLossModeHTTP) {
+		return runHTTPPacketLossWithTarget(ctx, handle, st, params.HTTPURL, push)
+	}
 
 	candidates, err := resolveSTUNCandidates(params.Target, handle.Direct)
 	if err != nil {
@@ -707,41 +746,81 @@ func runHTTPPacketLoss(
 	initial PacketLossState,
 	push func(PacketLossState),
 ) PacketLossState {
-	probeURLs := httpLossProbeURLsProxy
-	if handle.Direct {
-		probeURLs = httpLossProbeURLsDirect
-	}
-	targetURL := probeURLs[0]
+	return runHTTPPacketLossWithTarget(ctx, handle, initial, "", push)
+}
+
+func runHTTPPacketLossWithTarget(
+	ctx context.Context,
+	handle *nodeproxy.DialerHandle,
+	initial PacketLossState,
+	explicitTarget string,
+	push func(PacketLossState),
+) PacketLossState {
+	explicitMode := strings.TrimSpace(explicitTarget) != ""
+	var (
+		targetURL   string
+		probeMethod = http.MethodGet
+		targetLabel = "http"
+	)
 
 	tr := &http.Transport{
-		DialContext:       handle.Dial,
-		DisableKeepAlives: true,
+		DialContext:         handle.Dial,
+		DisableKeepAlives:   !explicitMode,
+		MaxIdleConnsPerHost: 2,
+		IdleConnTimeout:     30 * time.Second,
 	}
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr}
+	client := &http.Client{
+		Transport: tr,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 
-	// 快速挑选可用 HTTP 探活 URL
-	for _, u := range probeURLs {
-		if ctx.Err() != nil {
-			break
-		}
-		reqCtx, cancel := context.WithTimeout(ctx, time.Duration(min(initial.TimeoutMs, 2000))*time.Millisecond)
-		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
-		if err != nil {
+	if explicitMode {
+		targetURL, probeMethod, targetLabel = resolveHTTPProbeSpec(explicitTarget, handle.Direct)
+		// 预热一次连接，复用 TLS 会话以测量更纯净的端到端往返 RTT，并避免高频 TLS 握手触发限流
+		if ctx.Err() == nil {
+			warmCtx, cancel := context.WithTimeout(ctx, time.Duration(max(initial.TimeoutMs, 2500))*time.Millisecond)
+			if req, err := http.NewRequestWithContext(warmCtx, probeMethod, targetURL, nil); err == nil {
+				req.Header.Set("User-Agent", "ClashBox-Monitor/1.0")
+				if resp, err := client.Do(req); err == nil {
+					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
+					_ = resp.Body.Close()
+				}
+			}
 			cancel()
-			continue
 		}
-		resp, err := client.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			cancel()
-			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-				targetURL = u
+	} else {
+		probeURLs := httpLossProbeURLsProxy
+		if handle.Direct {
+			probeURLs = httpLossProbeURLsDirect
+		}
+		targetURL = probeURLs[0]
+		// 快速挑选可用 HTTP 探活 URL
+		for _, u := range probeURLs {
+			if ctx.Err() != nil {
 				break
 			}
-			continue
+			reqCtx, cancel := context.WithTimeout(ctx, time.Duration(min(initial.TimeoutMs, 2000))*time.Millisecond)
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
+			if err != nil {
+				cancel()
+				continue
+			}
+			resp, err := client.Do(req)
+			if err == nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
+				_ = resp.Body.Close()
+				cancel()
+				if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+					targetURL = u
+					break
+				}
+				continue
+			}
+			cancel()
 		}
-		cancel()
 	}
 
 	var mu sync.Mutex
@@ -749,7 +828,7 @@ func runHTTPPacketLoss(
 	st.Mode = PacketLossModeHTTP
 	st.Phase = plPhaseProbing
 	st.Target = targetURL
-	st.TargetLabel = "http"
+	st.TargetLabel = targetLabel
 
 	sentAt := make([]time.Time, st.Count+1)
 	arrivalRTTs := make([]float64, 0, st.Count)
@@ -806,13 +885,14 @@ func runHTTPPacketLoss(
 
 			reqCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
+			req, err := http.NewRequestWithContext(reqCtx, probeMethod, targetURL, nil)
 			if err != nil {
 				mu.Lock()
 				st.Packets[s-1].Status = PacketStatusLost
 				mu.Unlock()
 				return
 			}
+			req.Header.Set("User-Agent", "ClashBox-Monitor/1.0")
 			resp, err := client.Do(req)
 			rttMs := float64(time.Since(started).Microseconds()) / 1000.0
 			if err != nil {
@@ -823,10 +903,17 @@ func runHTTPPacketLoss(
 				mu.Unlock()
 				return
 			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
 			_ = resp.Body.Close()
 
+			// 端到端真实网站探测中 2xx-4xx（如 API 401/重定向 301）均表明往返链路可达，5xx/超时/断连视为失败
+			statusOK := resp.StatusCode >= 200 && resp.StatusCode < 400
+			if explicitMode {
+				statusOK = resp.StatusCode >= 200 && resp.StatusCode < 500
+			}
+
 			mu.Lock()
-			if resp.StatusCode >= 200 && resp.StatusCode < 400 && rttMs <= float64(st.TimeoutMs) {
+			if statusOK && rttMs <= float64(st.TimeoutMs) {
 				if s < maxSeqSeen {
 					st.Packets[s-1].Status = PacketStatusOOO
 					st.OutOfOrder++

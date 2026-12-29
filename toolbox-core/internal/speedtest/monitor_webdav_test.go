@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -243,20 +244,83 @@ func TestMultiNodeMonitorSettingsAndDomesticSTUN(t *testing.T) {
 		t.Fatalf("unexpected effectiveMonitorTargets: %v", targets)
 	}
 
-	// 3. 测试国内直连 STUN 目标严格排除海外节点
+	// 3. 测试国内直连 STUN 目标仅保留零限流的 bilibili（排除易限流的 miwifi、无响应的 qq 与海外节点）
 	dom, err := resolveSTUNCandidates("domestic", true)
-	if err != nil || len(dom) < 2 {
-		t.Fatalf("resolveSTUNCandidates(domestic) failed: cands=%+v err=%v", dom, err)
-	}
-	for _, c := range dom {
-		if strings.Contains(c.addr, "cloudflare") || strings.Contains(c.addr, "google") {
-			t.Fatalf("domestic STUN must not contain overseas target: %+v", c)
-		}
+	if err != nil || len(dom) != 1 || dom[0].label != "bilibili" {
+		t.Fatalf("resolveSTUNCandidates(domestic) expected only bilibili, got cands=%+v err=%v", dom, err)
 	}
 	for _, u := range httpLossProbeURLsDirect {
 		if strings.Contains(u, "cloudflare") || strings.Contains(u, "gstatic") {
 			t.Fatalf("direct HTTP probe URLs must not contain overseas fallback: %s", u)
 		}
+	}
+
+	// 3b. 测试 HTTPS 端到端探测配置清洗与解析
+	httpCfg := sanitizeMonitorSettings(MonitorSettings{
+		ProbeProtocol: MonitorProbeHTTP,
+		HTTPTarget:    "openai",
+	})
+	if httpCfg.ProbeProtocol != MonitorProbeHTTP || httpCfg.HTTPTarget != "openai" {
+		t.Fatalf("unexpected sanitized http monitor cfg: %+v", httpCfg)
+	}
+	customCfg := sanitizeMonitorSettings(MonitorSettings{
+		ProbeProtocol: MonitorProbeHTTP,
+		HTTPTarget:    "https://example.com/health",
+	})
+	if customCfg.HTTPTarget != "https://example.com/health" {
+		t.Fatalf("expected custom HTTP target preserved, got %q", customCfg.HTTPTarget)
+	}
+	badCfg := sanitizeMonitorSettings(MonitorSettings{
+		ProbeProtocol: "weird",
+		HTTPTarget:    "ftp://bad",
+	})
+	if badCfg.ProbeProtocol != MonitorProbeAuto || badCfg.HTTPTarget != "google" {
+		t.Fatalf("expected invalid protocol/url fallback to auto/google, got %+v", badCfg)
+	}
+	if u, m, lbl := resolveHTTPProbeSpec("github", false); m != http.MethodHead || lbl != "github" || !strings.Contains(u, "github.com") {
+		t.Fatalf("unexpected github probe spec: %s %s %s", u, m, lbl)
+	}
+	if u, m, lbl := resolveHTTPProbeSpec("openai", false); m != http.MethodGet || lbl != "openai" || !strings.Contains(u, "openai.com") {
+		t.Fatalf("unexpected openai probe spec: %s %s %s", u, m, lbl)
+	}
+
+	// 3c. 测试端到端 HTTP 模式对 200/401/500 的丢包率判定（跳过预热请求）
+	var hitCount int
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitCount++
+		switch {
+		case hitCount == 1:
+			w.WriteHeader(http.StatusOK) // warmup
+		case hitCount%5 == 0:
+			w.WriteHeader(http.StatusInternalServerError) // 计入失败
+		case hitCount%2 == 0:
+			w.WriteHeader(http.StatusUnauthorized) // 4xx 仍视为端到端可达
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer mockSrv.Close()
+	dialer := &net.Dialer{Timeout: 2 * time.Second}
+	handle := &nodeproxy.DialerHandle{
+		Direct:     false,
+		Chains:     []string{"MOCK"},
+		SupportUDP: false,
+		Dial:       dialer.DialContext,
+		Close:      func() {},
+	}
+	res := runPacketLossWithHandle(context.Background(), 1, handle, PacketLossParams{
+		Proxy:      "MOCK",
+		ProbeMode:  PacketLossModeHTTP,
+		HTTPURL:    mockSrv.URL,
+		Count:      10,
+		IntervalMs: 20,
+		TimeoutMs:  1000,
+	}, nil)
+	if res.Mode != PacketLossModeHTTP || res.Fallback || res.Sent != 10 {
+		t.Fatalf("unexpected explicit HTTP probe state: %+v", res)
+	}
+	if res.Lost != 2 || res.LossRate != 20.0 {
+		t.Fatalf("expected 2/10 (20%%) lost for two 500 responses, got lost=%d rate=%v", res.Lost, res.LossRate)
 	}
 
 	// 4. 测试批量写入与多节点统计查询（含 AvgP95RTT / DirectAvgRTT）

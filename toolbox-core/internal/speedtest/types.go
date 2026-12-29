@@ -30,6 +30,9 @@ const (
 	MonitorModePeriodic   = "periodic"
 	MonitorModeContinuous = "continuous"
 
+	MonitorProbeAuto = "auto"
+	MonitorProbeHTTP = "http"
+
 	ProtocolH1 = "h1"
 	ProtocolH2 = "h2"
 	ProtocolH3 = "h3"
@@ -151,6 +154,8 @@ type PacketLossParams struct {
 	IntervalMs int    `json:"interval_ms"`
 	TimeoutMs  int    `json:"timeout_ms"`
 	Target     string `json:"target"`
+	ProbeMode  string `json:"probe_mode,omitempty"` // "" / "auto" / "http"
+	HTTPURL    string `json:"http_url,omitempty"`   // HTTP/HTTPS 端到端探测预设名或自定义 URL
 }
 
 // PacketSample 表示单个探测包的发送状态与 RTT。
@@ -221,11 +226,13 @@ type MonitorSettings struct {
 	BucketMinutes   int      `json:"bucket_minutes"`    // 连续模式聚合桶分钟数（默认 5）
 	Proxy           string   `json:"proxy"`             // "" 跟随默认策略组，或单选时的节点/策略组（向下兼容）
 	Proxies         []string `json:"proxies,omitempty"` // 多选监控目标列表（为空时回退 Proxy 或默认策略组）
-	Target          string   `json:"target"`            // "auto" / "cloudflare" / "google" / "miwifi"
-	CompareDirect   bool     `json:"compare_direct"`    // 是否同时做国内直连对照
-	BurstVerify     bool     `json:"burst_verify"`      // 丢包升高时是否立即补测复核
-	AlertThreshold  float64  `json:"alert_threshold"`   // 异常阈值百分比（默认 2.0%）
-	RetentionDays   int      `json:"retention_days"`    // 样本保留天数（默认 7 天）
+	Target          string   `json:"target"`                   // UDP STUN 目标："auto" / "cloudflare" / "google" / "miwifi"
+	ProbeProtocol   string   `json:"probe_protocol,omitempty"` // "auto" (UDP STUN 优先) | "http" (HTTPS 国外网站端到端)
+	HTTPTarget      string   `json:"http_target,omitempty"`    // "google" / "youtube" / "github" / "openai" / "cloudflare" / 自定义 URL
+	CompareDirect   bool     `json:"compare_direct"`           // 是否同时做国内直连对照
+	BurstVerify     bool     `json:"burst_verify"`             // 丢包升高时是否立即补测复核
+	AlertThreshold  float64  `json:"alert_threshold"`          // 异常阈值百分比（默认 2.0%）
+	RetentionDays   int      `json:"retention_days"`           // 样本保留天数（默认 7 天）
 }
 
 // DefaultMonitorSettings 返回默认 24 小时丢包监控配置（默认关闭，用户手动开启）。
@@ -238,6 +245,8 @@ func DefaultMonitorSettings() MonitorSettings {
 		BucketMinutes:   5,
 		Proxy:           "",
 		Target:          "auto",
+		ProbeProtocol:   MonitorProbeAuto,
+		HTTPTarget:      "google",
 		CompareDirect:   false,
 		BurstVerify:     true,
 		AlertThreshold:  2.0,

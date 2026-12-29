@@ -196,6 +196,24 @@ func sanitizeMonitorSettings(cfg MonitorSettings) MonitorSettings {
 	if cfg.Target == "" {
 		cfg.Target = "auto"
 	}
+	switch strings.ToLower(strings.TrimSpace(cfg.ProbeProtocol)) {
+	case MonitorProbeHTTP:
+		cfg.ProbeProtocol = MonitorProbeHTTP
+	default:
+		cfg.ProbeProtocol = MonitorProbeAuto
+	}
+	ht := strings.TrimSpace(cfg.HTTPTarget)
+	lowerHT := strings.ToLower(ht)
+	switch lowerHT {
+	case "google", "youtube", "github", "openai", "cloudflare":
+		cfg.HTTPTarget = lowerHT
+	default:
+		if (strings.HasPrefix(lowerHT, "http://") || strings.HasPrefix(lowerHT, "https://")) && len(ht) <= 256 {
+			cfg.HTTPTarget = ht
+		} else {
+			cfg.HTTPTarget = "google"
+		}
+	}
 	if cfg.AlertThreshold <= 0 {
 		cfg.AlertThreshold = 2.0
 	} else if cfg.AlertThreshold < 0.5 {

@@ -176,6 +176,7 @@ export interface PacketLossRecord {
 }
 
 export type MonitorMode = 'periodic' | 'continuous'
+export type MonitorProbeProtocol = 'auto' | 'http'
 
 export interface MonitorSettings {
   enabled: boolean
@@ -186,6 +187,8 @@ export interface MonitorSettings {
   proxy: string
   proxies?: string[]
   target: PacketLossTarget
+  probe_protocol?: MonitorProbeProtocol
+  http_target?: string
   compare_direct: boolean
   burst_verify: boolean
   alert_threshold: number
