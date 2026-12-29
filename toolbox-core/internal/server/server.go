@@ -759,12 +759,17 @@ func (s *Server) handleSpeedTestMonitorProbeNow(w http.ResponseWriter, r *http.R
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "speedtest service not initialized"})
 		return
 	}
-	sample, err := s.cfg.SpeedTest.TriggerMonitorProbeNow(r.Context())
+	samples, err := s.cfg.SpeedTest.TriggerMonitorProbeNow(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sample": sample})
+	var first *speedtest.MonitorSample
+	if len(samples) > 0 {
+		cp := samples[0]
+		first = &cp
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sample": first, "samples": samples})
 }
 
 func (s *Server) handleSpeedTestMonitorClear(w http.ResponseWriter, r *http.Request) {

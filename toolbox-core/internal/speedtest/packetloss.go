@@ -52,6 +52,8 @@ var (
 	stunTargetCloudflare = "stun.cloudflare.com:3478"
 	stunTargetGoogle     = "stun.l.google.com:19302"
 	stunTargetMiWiFi     = "stun.miwifi.com:3478"
+	stunTargetBilibili   = "stun.chat.bilibili.com:3478"
+	stunTargetQQ         = "stun.qq.com:3478"
 
 	httpLossProbeURLsProxy = []string{
 		"https://cp.cloudflare.com/generate_204",
@@ -59,7 +61,8 @@ var (
 	}
 	httpLossProbeURLsDirect = []string{
 		"http://connect.rom.miui.com/generate_204",
-		"https://cp.cloudflare.com/generate_204",
+		"http://connectivitycheck.platform.hicloud.com/generate_204",
+		"http://wifi.vivo.com.cn/generate_204",
 	}
 )
 
@@ -104,6 +107,8 @@ func resolveSTUNCandidates(target string, direct bool) ([]stunCandidate, error) 
 		if direct {
 			return []stunCandidate{
 				{label: "miwifi", addr: stunTargetMiWiFi},
+				{label: "bilibili", addr: stunTargetBilibili},
+				{label: "qq", addr: stunTargetQQ},
 				{label: "cloudflare", addr: stunTargetCloudflare},
 				{label: "google", addr: stunTargetGoogle},
 			}, nil
@@ -112,6 +117,12 @@ func resolveSTUNCandidates(target string, direct bool) ([]stunCandidate, error) 
 			{label: "cloudflare", addr: stunTargetCloudflare},
 			{label: "google", addr: stunTargetGoogle},
 			{label: "miwifi", addr: stunTargetMiWiFi},
+		}, nil
+	case "domestic":
+		return []stunCandidate{
+			{label: "miwifi", addr: stunTargetMiWiFi},
+			{label: "bilibili", addr: stunTargetBilibili},
+			{label: "qq", addr: stunTargetQQ},
 		}, nil
 	case "cloudflare":
 		return []stunCandidate{{label: "cloudflare", addr: stunTargetCloudflare}}, nil

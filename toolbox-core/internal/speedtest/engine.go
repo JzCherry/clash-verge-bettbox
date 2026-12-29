@@ -102,13 +102,17 @@ type Service struct {
 	plSubscribers map[uint64]chan PacketLossState
 	plSubSeq      uint64
 
-	monMu         sync.Mutex
-	monCancel     context.CancelFunc
-	monDone       chan struct{}
-	monRunning    bool
-	monLastErr    string
-	monActiveSent int
-	monActiveLost int
+	monMu            sync.Mutex
+	monCancel        context.CancelFunc
+	monDone          chan struct{}
+	monRunning       bool
+	monLastErr       string
+	monActiveProxies []string
+	monActiveSent    int
+	monActiveLost    int
+
+	monDirectMu    sync.Mutex
+	monDirectCache directBaselineResult
 
 	syncMu         sync.Mutex
 	webdavCfg      WebDAVConfig

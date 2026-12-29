@@ -184,6 +184,7 @@ export interface MonitorSettings {
   continuous_sec: number
   bucket_minutes: number
   proxy: string
+  proxies?: string[]
   target: PacketLossTarget
   compare_direct: boolean
   burst_verify: boolean
@@ -211,6 +212,8 @@ export interface MonitorSample {
   has_direct?: boolean
   direct_loss_rate?: number
   direct_avg_rtt?: number
+  direct_target?: string
+  direct_probe_mode?: PacketLossMode
 }
 
 export interface MonitorStatus {
@@ -218,6 +221,7 @@ export interface MonitorStatus {
   settings: MonitorSettings
   last_sample?: MonitorSample
   sample_count: number
+  active_proxies?: string[]
   active_bucket_sent: number
   active_bucket_lost: number
   active_bucket_loss_rate: number
@@ -233,7 +237,9 @@ export interface MonitorQueryResult {
   peak_time?: number
   alert_count: number
   avg_rtt: number
+  avg_p95_rtt?: number
   direct_avg_loss_rate: number
+  direct_avg_rtt?: number
   has_direct: boolean
 }
 
@@ -395,12 +401,15 @@ export async function fetchMonitorSamples(
 export async function triggerMonitorProbeNow(): Promise<{
   ok: boolean
   sample?: MonitorSample
+  samples?: MonitorSample[]
   error?: string
 }> {
-  return toolboxFetchJson<{ ok: boolean; sample?: MonitorSample; error?: string }>(
-    '/api/speedtest/monitor/probe-now',
-    { method: 'POST' },
-  )
+  return toolboxFetchJson<{
+    ok: boolean
+    sample?: MonitorSample
+    samples?: MonitorSample[]
+    error?: string
+  }>('/api/speedtest/monitor/probe-now', { method: 'POST' })
 }
 
 export async function clearMonitorSamples(): Promise<{ ok: boolean }> {

@@ -147,7 +147,48 @@ export interface CustomMessages {
     monLegendLoss: string
     monLegendDirect: string
     monLegendRtt: string
+    monLegendP95: string
+    monLegendDirectRtt: string
     monBurstTag: string
+    monThresholdLabel: string
+    monThresholdFmt: string
+    monSelectedCountFmt: string
+    monNodesDialogTitle: string
+    monNodesDialogHint: string
+    monNodesFollowDesc: string
+    monNodesMaxFmt: string
+    monNodesAllCompareFmt: string
+    monNodesClear: string
+    monNodesApply: string
+    monCoverageFmt: string
+    monGapBadge: string
+    monGapTooltipFmt: string
+    monScaleProxyFirst: string
+    monScaleFull: string
+    monStripTitle: string
+    monStripOk: string
+    monStripWarn: string
+    monStripAlert: string
+    monStripEmpty: string
+    monTrackLossTitle: string
+    monTrackRttTitle: string
+    monRangeLabelFmt: string
+    monClampedHintFmt: string
+    monRttSpanFmt: string
+    monAvgP95Fmt: string
+    monDiagBoth: string
+    monDiagProxyOnly: string
+    monDiagDirectOnly: string
+    monDiagMild: string
+    monDiagHealthy: string
+    monTooltipAvg: string
+    monTooltipP95: string
+    monTooltipJitter: string
+    monTooltipDirect: string
+    monTooltipProxyLoss: string
+    monTooltipDirectLoss: string
+    monTooltipOooFmt: string
+    monTooltipHint: string
     settingsTitle: string
     historyTitle: string
     historyEmpty: string
@@ -487,9 +528,9 @@ const ZH_CN: CustomMessages = {
     monModeContinuous: '连续无盲区',
     monIntervalFmt: '每 {n} 分钟',
     monEverySecFmt: '每 {n} 秒',
-    monTargetNode: '监控出站',
+    monTargetNode: '监控节点',
     monTargetFollow: '跟随默认策略组',
-    monCompareDirect: '直连对照',
+    monCompareDirect: '国内直连对照',
     monBurstVerify: '异常复核',
     monRange6h: '6 小时',
     monRange24h: '24 小时',
@@ -498,12 +539,53 @@ const ZH_CN: CustomMessages = {
     monPeakLoss: '峰值丢包',
     monAlerts: '异常次数',
     monAvgRtt: '平均延迟',
-    monDirectVsFmt: '直连 {d}%',
+    monDirectVsFmt: '国内直连 {d}%',
     monEmpty: '暂无监控数据。开启监控后会自动采样（也可点击「立即采样」立刻生成一点）。',
-    monLegendLoss: '代理丢包率',
-    monLegendDirect: '直连对照',
+    monLegendLoss: '代理丢包',
+    monLegendDirect: '国内直连',
     monLegendRtt: '平均延迟',
-    monBurstTag: '已复核',
+    monLegendP95: 'P95 延迟',
+    monLegendDirectRtt: '直连延迟',
+    monBurstTag: '复核确认',
+    monThresholdLabel: '告警阈值',
+    monThresholdFmt: '阈值 {n}%',
+    monSelectedCountFmt: '已选 {n} 个节点',
+    monNodesDialogTitle: '选择监控节点（可多选）',
+    monNodesDialogHint: '最多同时监控 {n} 个节点或策略组；整轮仅执行一次国内直连对照，共享至各节点样本。',
+    monNodesFollowDesc: '不锁定具体节点，始终随系统默认策略组切换',
+    monNodesMaxFmt: '最多可同时选择 {n} 个监控目标',
+    monNodesAllCompareFmt: '全部对比 ({n})',
+    monNodesClear: '清空选择',
+    monNodesApply: '应用',
+    monCoverageFmt: '共 {n} 次采样 · 覆盖 {start} – {end}（{dur}）',
+    monGapBadge: '含中断留白',
+    monGapTooltipFmt: '监控中断 · 无采样数据（{dur}）',
+    monScaleProxyFirst: '代理优先',
+    monScaleFull: '全量缩放',
+    monStripTitle: '时段状态概览',
+    monStripOk: '正常',
+    monStripWarn: '轻微',
+    monStripAlert: '告警',
+    monStripEmpty: '无数据',
+    monTrackLossTitle: '丢包率对比（%）',
+    monTrackRttTitle: '延迟与抖动趋势（ms · 自适应区间）',
+    monRangeLabelFmt: '量程 0–{max}% · 阈值 {th}%',
+    monClampedHintFmt: '量程 0–{max}% · 直连最高 {d}% 已顶边标注',
+    monRttSpanFmt: '区间 {min}–{max} ms',
+    monAvgP95Fmt: 'P95 均值 {p} ms',
+    monDiagBoth: '代理与国内直连同步丢包 · 疑似本地网络波动',
+    monDiagProxyOnly: '仅代理丢包 · 疑似节点或跨境线路拥堵',
+    monDiagDirectOnly: '国内直连丢包而代理稳定 · 疑似本地至国内目标波动',
+    monDiagMild: '代理轻微波动（未达告警阈值）',
+    monDiagHealthy: '链路健康 · 无明显丢包波动',
+    monTooltipAvg: '平均',
+    monTooltipP95: 'P95',
+    monTooltipJitter: '抖动',
+    monTooltipDirect: '直连',
+    monTooltipProxyLoss: '代理丢包',
+    monTooltipDirectLoss: '国内直连',
+    monTooltipOooFmt: '乱序 {n}',
+    monTooltipHint: '在图表任意高度滑动可吸附最近采样点；点击图例可单独显隐曲线',
     settingsTitle: '测速设置',
     historyTitle: '测速记录',
     historyEmpty: '暂无测速记录',
@@ -845,9 +927,9 @@ const ZH_TW: CustomMessages = {
     monModeContinuous: '連續無盲區',
     monIntervalFmt: '每 {n} 分鐘',
     monEverySecFmt: '每 {n} 秒',
-    monTargetNode: '監控出站',
+    monTargetNode: '監控節點',
     monTargetFollow: '跟隨預設策略組',
-    monCompareDirect: '直連對照',
+    monCompareDirect: '國內直連對照',
     monBurstVerify: '異常複核',
     monRange6h: '6 小時',
     monRange24h: '24 小時',
@@ -856,12 +938,53 @@ const ZH_TW: CustomMessages = {
     monPeakLoss: '峰值掉包',
     monAlerts: '異常次數',
     monAvgRtt: '平均延遲',
-    monDirectVsFmt: '直連 {d}%',
+    monDirectVsFmt: '國內直連 {d}%',
     monEmpty: '暫無監控資料。開啟監控後會自動採樣（也可點擊「立即採樣」立刻產生一點）。',
-    monLegendLoss: '代理掉包率',
-    monLegendDirect: '直連對照',
+    monLegendLoss: '代理掉包',
+    monLegendDirect: '國內直連',
     monLegendRtt: '平均延遲',
-    monBurstTag: '已複核',
+    monLegendP95: 'P95 延遲',
+    monLegendDirectRtt: '直連延遲',
+    monBurstTag: '複核確認',
+    monThresholdLabel: '告警閾值',
+    monThresholdFmt: '閾值 {n}%',
+    monSelectedCountFmt: '已選 {n} 個節點',
+    monNodesDialogTitle: '選擇監控節點（可多選）',
+    monNodesDialogHint: '最多同時監控 {n} 個節點或策略組；整輪僅執行一次國內直連對照，共享至各節點樣本。',
+    monNodesFollowDesc: '不鎖定具體節點，始終隨系統預設策略組切換',
+    monNodesMaxFmt: '最多可同時選擇 {n} 個監控目標',
+    monNodesAllCompareFmt: '全部對比 ({n})',
+    monNodesClear: '清空選擇',
+    monNodesApply: '套用',
+    monCoverageFmt: '共 {n} 次採樣 · 覆蓋 {start} – {end}（{dur}）',
+    monGapBadge: '含中斷留白',
+    monGapTooltipFmt: '監控中斷 · 無採樣資料（{dur}）',
+    monScaleProxyFirst: '代理優先',
+    monScaleFull: '全量縮放',
+    monStripTitle: '時段狀態概覽',
+    monStripOk: '正常',
+    monStripWarn: '輕微',
+    monStripAlert: '告警',
+    monStripEmpty: '無資料',
+    monTrackLossTitle: '掉包率對比（%）',
+    monTrackRttTitle: '延遲與抖動趨勢（ms · 自適應區間）',
+    monRangeLabelFmt: '量程 0–{max}% · 閾值 {th}%',
+    monClampedHintFmt: '量程 0–{max}% · 直連最高 {d}% 已頂邊標註',
+    monRttSpanFmt: '區間 {min}–{max} ms',
+    monAvgP95Fmt: 'P95 均值 {p} ms',
+    monDiagBoth: '代理與國內直連同步掉包 · 疑似本地網路波動',
+    monDiagProxyOnly: '僅代理掉包 · 疑似節點或跨境線路擁堵',
+    monDiagDirectOnly: '國內直連掉包而代理穩定 · 疑似本地至國內目標波動',
+    monDiagMild: '代理輕微波動（未達告警閾值）',
+    monDiagHealthy: '鏈路健康 · 無明顯掉包波動',
+    monTooltipAvg: '平均',
+    monTooltipP95: 'P95',
+    monTooltipJitter: '抖動',
+    monTooltipDirect: '直連',
+    monTooltipProxyLoss: '代理掉包',
+    monTooltipDirectLoss: '國內直連',
+    monTooltipOooFmt: '亂序 {n}',
+    monTooltipHint: '在圖表任意高度滑動可吸附最近採樣點；點擊圖例可單獨顯隱曲線',
     settingsTitle: '測速設定',
     historyTitle: '測速紀錄',
     historyEmpty: '暫無測速紀錄',
@@ -1204,9 +1327,9 @@ const EN_US: CustomMessages = {
     monModeContinuous: 'Continuous',
     monIntervalFmt: 'Every {n}m',
     monEverySecFmt: 'Every {n}s',
-    monTargetNode: 'Outbound',
+    monTargetNode: 'Nodes',
     monTargetFollow: 'Follow Default Group',
-    monCompareDirect: 'Direct baseline',
+    monCompareDirect: 'CN Direct Baseline',
     monBurstVerify: 'Burst verify',
     monRange6h: '6h',
     monRange24h: '24h',
@@ -1215,12 +1338,53 @@ const EN_US: CustomMessages = {
     monPeakLoss: 'Peak Loss',
     monAlerts: 'Alerts',
     monAvgRtt: 'Avg RTT',
-    monDirectVsFmt: 'Direct {d}%',
+    monDirectVsFmt: 'CN Direct {d}%',
     monEmpty: 'No samples yet. Enable the monitor or click Probe Now to record a point.',
     monLegendLoss: 'Proxy Loss',
-    monLegendDirect: 'Direct Baseline',
+    monLegendDirect: 'CN Direct',
     monLegendRtt: 'Avg RTT',
+    monLegendP95: 'P95 RTT',
+    monLegendDirectRtt: 'Direct RTT',
     monBurstTag: 'Verified',
+    monThresholdLabel: 'Alert',
+    monThresholdFmt: 'Alert {n}%',
+    monSelectedCountFmt: '{n} nodes selected',
+    monNodesDialogTitle: 'Select Monitor Nodes (Multi-select)',
+    monNodesDialogHint: 'Monitor up to {n} nodes or groups simultaneously. One domestic direct baseline is shared per cycle.',
+    monNodesFollowDesc: 'Do not pin nodes; always follow the active default selector group',
+    monNodesMaxFmt: 'Up to {n} targets can be selected',
+    monNodesAllCompareFmt: 'Compare All ({n})',
+    monNodesClear: 'Clear',
+    monNodesApply: 'Apply',
+    monCoverageFmt: '{n} samples · {start} – {end} ({dur})',
+    monGapBadge: 'Has gaps',
+    monGapTooltipFmt: 'Monitoring gap · No data ({dur})',
+    monScaleProxyFirst: 'Proxy-first',
+    monScaleFull: 'Full scale',
+    monStripTitle: 'Status Overview',
+    monStripOk: 'OK',
+    monStripWarn: 'Mild',
+    monStripAlert: 'Alert',
+    monStripEmpty: 'No data',
+    monTrackLossTitle: 'Packet Loss (%)',
+    monTrackRttTitle: 'Latency & Jitter (ms · Auto range)',
+    monRangeLabelFmt: 'Scale 0–{max}% · Alert {th}%',
+    monClampedHintFmt: 'Scale 0–{max}% · Direct peak {d}% pinned',
+    monRttSpanFmt: 'Range {min}–{max} ms',
+    monAvgP95Fmt: 'Avg P95 {p} ms',
+    monDiagBoth: 'Proxy & CN direct both dropping · Likely local network issue',
+    monDiagProxyOnly: 'Proxy-only loss · Likely node or cross-border congestion',
+    monDiagDirectOnly: 'CN direct loss while proxy is stable · Check local domestic path',
+    monDiagMild: 'Minor proxy fluctuation (below alert threshold)',
+    monDiagHealthy: 'Healthy · No notable packet loss',
+    monTooltipAvg: 'Avg',
+    monTooltipP95: 'P95',
+    monTooltipJitter: 'Jitter',
+    monTooltipDirect: 'Direct',
+    monTooltipProxyLoss: 'Proxy Loss',
+    monTooltipDirectLoss: 'CN Direct',
+    monTooltipOooFmt: 'OOO {n}',
+    monTooltipHint: 'Hover anywhere on the chart to snap; click legend items to toggle series',
     settingsTitle: 'Speed Test Settings',
     historyTitle: 'Speed Test History',
     historyEmpty: 'No speed test records yet',

@@ -208,3 +208,74 @@ func TestContinuousBucketAggregationAndSettings(t *testing.T) {
 		t.Fatalf("unexpected saved monitor settings: %+v", cfg)
 	}
 }
+
+func TestMultiNodeMonitorSettingsAndDomesticSTUN(t *testing.T) {
+	// 1. 测试旧版单节点 Proxy 自动迁移为 Proxies
+	legacy := sanitizeMonitorSettings(MonitorSettings{
+		Proxy:          "HK-Legacy",
+		AlertThreshold: 0.1,
+	})
+	if len(legacy.Proxies) != 1 || legacy.Proxies[0] != "HK-Legacy" || legacy.Proxy != "HK-Legacy" {
+		t.Fatalf("expected legacy Proxy migrated to Proxies, got %+v", legacy)
+	}
+	if legacy.AlertThreshold != 0.5 {
+		t.Fatalf("expected AlertThreshold clamped to 0.5, got %v", legacy.AlertThreshold)
+	}
+
+	// 2. 测试多节点去重与上限（12 个）
+	raw := make([]string, 0, 16)
+	raw = append(raw, "HK-01", " HK-01 ", "", "JP-02")
+	for i := 3; i <= 15; i++ {
+		raw = append(raw, "N-"+string(rune('A'+i)))
+	}
+	multi := sanitizeMonitorSettings(MonitorSettings{Proxies: raw, AlertThreshold: 99})
+	if len(multi.Proxies) != maxMonitorProxies {
+		t.Fatalf("expected capped at %d proxies, got %d (%v)", maxMonitorProxies, len(multi.Proxies), multi.Proxies)
+	}
+	if multi.Proxy != "" {
+		t.Fatalf("expected single Proxy cleared when multiple proxies configured, got %q", multi.Proxy)
+	}
+	if multi.AlertThreshold != 50 {
+		t.Fatalf("expected AlertThreshold clamped to 50, got %v", multi.AlertThreshold)
+	}
+	targets := effectiveMonitorTargets(multi)
+	if len(targets) != maxMonitorProxies || targets[0] != "HK-01" || targets[1] != "JP-02" {
+		t.Fatalf("unexpected effectiveMonitorTargets: %v", targets)
+	}
+
+	// 3. 测试国内直连 STUN 目标严格排除海外节点
+	dom, err := resolveSTUNCandidates("domestic", true)
+	if err != nil || len(dom) < 2 {
+		t.Fatalf("resolveSTUNCandidates(domestic) failed: cands=%+v err=%v", dom, err)
+	}
+	for _, c := range dom {
+		if strings.Contains(c.addr, "cloudflare") || strings.Contains(c.addr, "google") {
+			t.Fatalf("domestic STUN must not contain overseas target: %+v", c)
+		}
+	}
+	for _, u := range httpLossProbeURLsDirect {
+		if strings.Contains(u, "cloudflare") || strings.Contains(u, "gstatic") {
+			t.Fatalf("direct HTTP probe URLs must not contain overseas fallback: %s", u)
+		}
+	}
+
+	// 4. 测试批量写入与多节点统计查询（含 AvgP95RTT / DirectAvgRTT）
+	svc := NewService(t.TempDir(), nodeproxy.NewManager("", "", ""))
+	defer svc.Stop()
+	now := time.Now().UnixMilli()
+	batch := []MonitorSample{
+		{ID: "m-1", Time: now, Device: "PC", Proxy: "HK-01", LossRate: 4.0, AvgRTT: 120, P95RTT: 160, HasDirect: true, DirectLossRate: 0.0, DirectAvgRTT: 30, DirectTarget: "stun.miwifi.com:3478", DirectProbeMode: PacketLossModeUDP},
+		{ID: "m-2", Time: now, Device: "PC", Proxy: "JP-02", LossRate: 0.0, AvgRTT: 80, P95RTT: 100, HasDirect: true, DirectLossRate: 0.0, DirectAvgRTT: 30, DirectTarget: "stun.miwifi.com:3478", DirectProbeMode: PacketLossModeUDP},
+	}
+	if _, err := svc.store.AppendMonitorSamples(batch, 7); err != nil {
+		t.Fatal(err)
+	}
+	qAll := svc.QueryMonitorSamples(24, "", "")
+	if len(qAll.Samples) != 2 || len(qAll.Proxies) != 2 || qAll.AvgP95RTT != 130 || qAll.DirectAvgRTT != 30 {
+		t.Fatalf("unexpected multi-node query result: %+v", qAll)
+	}
+	qHK := svc.QueryMonitorSamples(24, "", "HK-01")
+	if len(qHK.Samples) != 1 || qHK.AvgLossRate != 4.0 || qHK.AvgP95RTT != 160 || qHK.AlertCount != 1 {
+		t.Fatalf("unexpected single-node query result: %+v", qHK)
+	}
+}

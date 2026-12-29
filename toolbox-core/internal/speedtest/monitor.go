@@ -15,18 +15,57 @@ import (
 )
 
 const (
-	monitorPeriodicPackets = 20
-	monitorBurstPackets    = 30
-	monitorDirectPackets   = 15
-	monitorProbeIntervalMs = 60
-	monitorProbeTimeoutMs  = 1200
-	monitorMinFlushPackets = 5
+	monitorPeriodicPackets    = 20
+	monitorBurstPackets       = 30
+	monitorDirectPackets      = 15
+	monitorDirectBurstPackets = 10
+	monitorProbeIntervalMs    = 60
+	monitorDirectIntervalMs   = 130
+	monitorProbeTimeoutMs     = 1200
+	monitorMinFlushPackets    = 5
+	monitorMaxConcurrency     = 4
+	monitorDirectCacheTTL     = 20 * time.Second
 )
+
+type directBaselineResult struct {
+	at        time.Time
+	lossRate  float64
+	avgRTT    float64
+	target    string
+	probeMode string
+	ok        bool
+}
 
 func generateRecordID(prefix string) string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return prefix + "-" + hex.EncodeToString(b[:])
+}
+
+// effectiveMonitorTargets 返回当前生效的监控目标列表（空字符串代表跟随默认策略组）。
+func effectiveMonitorTargets(cfg MonitorSettings) []string {
+	if len(cfg.Proxies) > 0 {
+		out := make([]string, 0, len(cfg.Proxies))
+		seen := make(map[string]struct{}, len(cfg.Proxies))
+		for _, p := range cfg.Proxies {
+			name := strings.TrimSpace(p)
+			if name == "" {
+				continue
+			}
+			if _, dup := seen[name]; dup {
+				continue
+			}
+			seen[name] = struct{}{}
+			out = append(out, name)
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if p := strings.TrimSpace(cfg.Proxy); p != "" {
+		return []string{p}
+	}
+	return []string{""}
 }
 
 // EffectiveDeviceName 返回当前生效的设备名（优先自定义昵称，回退系统主机名）。
@@ -79,6 +118,7 @@ func (s *Service) MonitorStatus() MonitorStatus {
 	lastErr := s.monLastErr
 	actSent := s.monActiveSent
 	actLost := s.monActiveLost
+	actProxies := slices.Clone(s.monActiveProxies)
 	s.monMu.Unlock()
 
 	var lastSample *MonitorSample
@@ -95,6 +135,7 @@ func (s *Service) MonitorStatus() MonitorStatus {
 		Settings:             cfg,
 		LastSample:           lastSample,
 		SampleCount:          len(samples),
+		ActiveProxies:        actProxies,
 		ActiveBucketSent:     actSent,
 		ActiveBucketLost:     actLost,
 		ActiveBucketLossRate: actRate,
@@ -122,8 +163,8 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 	deviceSet := map[string]bool{}
 	proxySet := map[string]bool{}
 	filtered := make([]MonitorSample, 0, len(all))
-	var sumLoss, sumRTT, sumDirectLoss float64
-	var directCount int
+	var sumLoss, sumRTT, sumP95RTT, sumDirectLoss, sumDirectRTT float64
+	var p95Count, directCount, directRTTCount int
 	var peakLoss float64
 	var peakTime int64
 	alertCount := 0
@@ -132,7 +173,7 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 		if item.Device != "" {
 			deviceSet[item.Device] = true
 		}
-		if item.Proxy != "" {
+		if item.Proxy != "" && item.Time >= cutoff && (device == "" || item.Device == device) {
 			proxySet[item.Proxy] = true
 		}
 		if item.Time < cutoff {
@@ -147,6 +188,10 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 		filtered = append(filtered, item)
 		sumLoss += item.LossRate
 		sumRTT += item.AvgRTT
+		if item.P95RTT > 0 {
+			sumP95RTT += item.P95RTT
+			p95Count++
+		}
 		if item.LossRate > peakLoss || len(filtered) == 1 {
 			peakLoss = item.LossRate
 			peakTime = item.Time
@@ -157,6 +202,10 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 		if item.HasDirect {
 			sumDirectLoss += item.DirectLossRate
 			directCount++
+			if item.DirectAvgRTT > 0 {
+				sumDirectRTT += item.DirectAvgRTT
+				directRTTCount++
+			}
 		}
 	}
 
@@ -194,9 +243,15 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 		res.PeakLossRate = round2(peakLoss)
 		res.PeakTime = peakTime
 	}
+	if p95Count > 0 {
+		res.AvgP95RTT = round2(sumP95RTT / float64(p95Count))
+	}
 	if directCount > 0 {
 		res.HasDirect = true
 		res.DirectAvgLossRate = round2(sumDirectLoss / float64(directCount))
+	}
+	if directRTTCount > 0 {
+		res.DirectAvgRTT = round2(sumDirectRTT / float64(directRTTCount))
 	}
 	return res
 }
@@ -208,22 +263,24 @@ func (s *Service) ClearMonitorSamples() error {
 	return s.store.ClearMonitorSamples()
 }
 
-// TriggerMonitorProbeNow 立即执行一次定时模式采样并写入历史。
-func (s *Service) TriggerMonitorProbeNow(ctx context.Context) (*MonitorSample, error) {
+// TriggerMonitorProbeNow 立即执行一轮多节点采样并批量写入历史。
+func (s *Service) TriggerMonitorProbeNow(ctx context.Context) ([]MonitorSample, error) {
 	cfg := s.MonitorSettings()
-	sample, err := s.probeMonitorOnce(ctx, cfg)
+	samples, err := s.probeMonitorBatch(ctx, cfg)
 	if err != nil {
 		s.setMonitorError(err.Error())
 		return nil, err
 	}
 	s.setMonitorError("")
-	s.storeMu.Lock()
-	_, saveErr := s.store.AppendMonitorSample(sample, cfg.RetentionDays)
-	s.storeMu.Unlock()
-	if saveErr != nil {
-		return &sample, saveErr
+	if len(samples) > 0 {
+		s.storeMu.Lock()
+		_, saveErr := s.store.AppendMonitorSamples(samples, cfg.RetentionDays)
+		s.storeMu.Unlock()
+		if saveErr != nil {
+			return samples, saveErr
+		}
 	}
-	return &sample, nil
+	return samples, nil
 }
 
 func (s *Service) setMonitorError(msg string) {
@@ -239,6 +296,7 @@ func (s *Service) stopMonitor() {
 	s.monCancel = nil
 	s.monDone = nil
 	s.monRunning = false
+	s.monActiveProxies = nil
 	s.monActiveSent = 0
 	s.monActiveLost = 0
 	s.monMu.Unlock()
@@ -261,11 +319,21 @@ func (s *Service) applyMonitorConfig(cfg MonitorSettings) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	targets := effectiveMonitorTargets(cfg)
+	activeLabels := make([]string, 0, len(targets))
+	for _, t := range targets {
+		if t == "" {
+			activeLabels = append(activeLabels, "DEFAULT")
+		} else {
+			activeLabels = append(activeLabels, t)
+		}
+	}
 	s.monMu.Lock()
 	s.monCancel = cancel
 	s.monDone = done
 	s.monRunning = true
 	s.monLastErr = ""
+	s.monActiveProxies = activeLabels
 	s.monMu.Unlock()
 
 	go func() {
@@ -274,6 +342,7 @@ func (s *Service) applyMonitorConfig(cfg MonitorSettings) {
 			s.monMu.Lock()
 			if s.monDone == done {
 				s.monRunning = false
+				s.monActiveProxies = nil
 				s.monActiveSent = 0
 				s.monActiveLost = 0
 			}
@@ -297,28 +366,100 @@ func (s *Service) resolveMonitorProxyLabel(proxy string, handle *nodeproxy.Diale
 	return "DEFAULT"
 }
 
-func (s *Service) probeMonitorOnce(ctx context.Context, cfg MonitorSettings) (MonitorSample, error) {
+func (s *Service) probeMonitorBatch(ctx context.Context, cfg MonitorSettings) ([]MonitorSample, error) {
 	if s.proxyMgr == nil {
-		return MonitorSample{}, errSpeedTestBlocked
+		return nil, errSpeedTestBlocked
 	}
+	targets := effectiveMonitorTargets(cfg)
+	cycleTime := time.Now().UnixMilli()
+
+	type probeOut struct {
+		sample   MonitorSample
+		isDirect bool
+		err      error
+	}
+	results := make([]probeOut, len(targets))
+	sem := make(chan struct{}, min(len(targets), monitorMaxConcurrency))
+	var wg sync.WaitGroup
+
+	for i, target := range targets {
+		wg.Add(1)
+		go func(idx int, proxy string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				results[idx] = probeOut{err: ctx.Err()}
+				return
+			}
+			sample, isDirect, err := s.probeMonitorTarget(ctx, cfg, proxy, cycleTime)
+			results[idx] = probeOut{sample: sample, isDirect: isDirect, err: err}
+		}(i, target)
+	}
+	wg.Wait()
+
+	samples := make([]MonitorSample, 0, len(targets))
+	needDirect := false
+	var firstErr error
+	for _, r := range results {
+		if r.err != nil {
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			continue
+		}
+		if !r.isDirect {
+			needDirect = true
+		}
+		samples = append(samples, r.sample)
+	}
+
+	if len(samples) == 0 {
+		if firstErr != nil {
+			return nil, firstErr
+		}
+		return nil, errSpeedTestBlocked
+	}
+
+	// 整轮仅执行一次国内直连对照，共享给所有非直连节点样本
+	if cfg.CompareDirect && needDirect && ctx.Err() == nil {
+		base := s.probeDirectBaseline(ctx)
+		if base.ok {
+			for i := range samples {
+				if !strings.EqualFold(samples[i].Proxy, "DIRECT") {
+					samples[i].HasDirect = true
+					samples[i].DirectLossRate = base.lossRate
+					samples[i].DirectAvgRTT = base.avgRTT
+					samples[i].DirectTarget = base.target
+					samples[i].DirectProbeMode = base.probeMode
+				}
+			}
+		}
+	}
+
+	return samples, nil
+}
+
+func (s *Service) probeMonitorTarget(ctx context.Context, cfg MonitorSettings, proxy string, cycleTime int64) (MonitorSample, bool, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	handle, err := s.proxyMgr.ResolveDialer(probeCtx, cfg.Proxy)
+	handle, err := s.proxyMgr.ResolveDialer(probeCtx, proxy)
 	if err != nil {
-		return MonitorSample{}, err
+		return MonitorSample{}, false, err
 	}
 	defer handle.Close()
 
 	st := runPacketLossWithHandle(probeCtx, 0, handle, PacketLossParams{
-		Proxy:      cfg.Proxy,
+		Proxy:      proxy,
 		Count:      monitorPeriodicPackets,
 		IntervalMs: monitorProbeIntervalMs,
 		TimeoutMs:  monitorProbeTimeoutMs,
 		Target:     cfg.Target,
 	}, nil)
 	if st.Error != "" && st.Sent == 0 {
-		return MonitorSample{}, errSpeedTestBlocked
+		return MonitorSample{}, handle.Direct, errSpeedTestBlocked
 	}
 
 	totalSent := st.Sent
@@ -334,7 +475,7 @@ func (s *Service) probeMonitorOnce(ctx context.Context, cfg MonitorSettings) (Mo
 	// 异常丢包自动补测复核，避免偶发瞬时抖动误报
 	if cfg.BurstVerify && st.LossRate > cfg.AlertThreshold && probeCtx.Err() == nil {
 		st2 := runPacketLossWithHandle(probeCtx, 0, handle, PacketLossParams{
-			Proxy:      cfg.Proxy,
+			Proxy:      proxy,
 			Count:      monitorBurstPackets,
 			IntervalMs: monitorProbeIntervalMs,
 			TimeoutMs:  monitorProbeTimeoutMs,
@@ -357,9 +498,9 @@ func (s *Service) probeMonitorOnce(ctx context.Context, cfg MonitorSettings) (Mo
 
 	sample := MonitorSample{
 		ID:            generateRecordID("mon"),
-		Time:          time.Now().UnixMilli(),
+		Time:          cycleTime,
 		Device:        s.EffectiveDeviceName(),
-		Proxy:         s.resolveMonitorProxyLabel(cfg.Proxy, handle),
+		Proxy:         s.resolveMonitorProxyLabel(proxy, handle),
 		Mode:          MonitorModePeriodic,
 		ProbeMode:     st.Mode,
 		Target:        st.Target,
@@ -373,41 +514,82 @@ func (s *Service) probeMonitorOnce(ctx context.Context, cfg MonitorSettings) (Mo
 		Jitter:        jitter,
 		BurstVerified: burstVerified,
 	}
-
-	// 可选直连对照
-	if cfg.CompareDirect && !handle.Direct && probeCtx.Err() == nil {
-		dLoss, dAvg, ok := s.probeDirectBaseline(probeCtx)
-		if ok {
-			sample.HasDirect = true
-			sample.DirectLossRate = dLoss
-			sample.DirectAvgRTT = dAvg
-		}
-	}
-	return sample, nil
+	return sample, handle.Direct, nil
 }
 
-func (s *Service) probeDirectBaseline(ctx context.Context) (float64, float64, bool) {
+// probeDirectBaseline 仅使用国内高可用 STUN / HTTP 204 目标测试本机直连稳定性，避免海外回退与限流假丢包。
+func (s *Service) probeDirectBaseline(ctx context.Context) directBaselineResult {
 	if s.proxyMgr == nil {
-		return 0, 0, false
+		return directBaselineResult{}
 	}
-	directCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	directCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
 	dh, err := s.proxyMgr.ResolveDialer(directCtx, "DIRECT")
 	if err != nil {
-		return 0, 0, false
+		return directBaselineResult{}
 	}
 	defer dh.Close()
+
 	ds := runPacketLossWithHandle(directCtx, 0, dh, PacketLossParams{
 		Proxy:      "DIRECT",
 		Count:      monitorDirectPackets,
-		IntervalMs: monitorProbeIntervalMs,
+		IntervalMs: monitorDirectIntervalMs,
 		TimeoutMs:  monitorProbeTimeoutMs,
-		Target:     "auto",
+		Target:     "domestic",
 	}, nil)
 	if ds.Sent == 0 {
-		return 0, 0, false
+		return directBaselineResult{}
 	}
-	return ds.LossRate, ds.AvgRTT, true
+
+	totalSent := ds.Sent
+	totalRx := ds.Received
+	totalLost := ds.Lost
+	avgRTT := ds.AvgRTT
+	lossRate := ds.LossRate
+
+	// 国内直连偶发丢包时自动补测 10 包复核，平滑单包限流或瞬时抖动
+	if ds.LossRate > 2.0 && directCtx.Err() == nil {
+		ds2 := runPacketLossWithHandle(directCtx, 0, dh, PacketLossParams{
+			Proxy:      "DIRECT",
+			Count:      monitorDirectBurstPackets,
+			IntervalMs: monitorDirectIntervalMs,
+			TimeoutMs:  monitorProbeTimeoutMs,
+			Target:     "domestic",
+		}, nil)
+		if ds2.Sent > 0 {
+			totalSent = ds.Sent + ds2.Sent
+			totalRx = ds.Received + ds2.Received
+			totalLost = ds.Lost + ds2.Lost
+			lossRate = round2(float64(totalLost) / float64(totalSent) * 100)
+			if totalRx > 0 {
+				avgRTT = round2((ds.AvgRTT*float64(ds.Received) + ds2.AvgRTT*float64(ds2.Received)) / float64(totalRx))
+			}
+		}
+	}
+
+	return directBaselineResult{
+		at:        time.Now(),
+		lossRate:  lossRate,
+		avgRTT:    avgRTT,
+		target:    ds.Target,
+		probeMode: ds.Mode,
+		ok:        true,
+	}
+}
+
+func (s *Service) probeDirectBaselineCached(ctx context.Context) directBaselineResult {
+	s.monDirectMu.Lock()
+	if s.monDirectCache.ok && time.Since(s.monDirectCache.at) < monitorDirectCacheTTL {
+		cached := s.monDirectCache
+		s.monDirectMu.Unlock()
+		return cached
+	}
+	res := s.probeDirectBaseline(ctx)
+	if res.ok {
+		s.monDirectCache = res
+	}
+	s.monDirectMu.Unlock()
+	return res
 }
 
 func (s *Service) runPeriodicMonitor(ctx context.Context, cfg MonitorSettings) {
@@ -498,20 +680,20 @@ func (b *continuousBucket) toSample(device string) MonitorSample {
 		}
 	}
 	return MonitorSample{
-		ID:         generateRecordID("mon"),
-		Time:       time.Now().UnixMilli(),
-		Device:     device,
-		Proxy:      b.proxy,
-		Mode:       MonitorModeContinuous,
-		ProbeMode:  b.probeMode,
-		Target:     b.target,
-		Sent:       b.sent,
-		Received:   b.received,
-		Lost:       b.lost,
-		LossRate:   lossRate,
-		AvgRTT:     avgRTT,
-		P95RTT:     p95RTT,
-		Jitter:     jitter,
+		ID:        generateRecordID("mon"),
+		Time:      time.Now().UnixMilli(),
+		Device:    device,
+		Proxy:     b.proxy,
+		Mode:      MonitorModeContinuous,
+		ProbeMode: b.probeMode,
+		Target:    b.target,
+		Sent:      b.sent,
+		Received:  b.received,
+		Lost:      b.lost,
+		LossRate:  lossRate,
+		AvgRTT:    avgRTT,
+		P95RTT:    p95RTT,
+		Jitter:    jitter,
 	}
 }
 
@@ -521,10 +703,13 @@ func (s *Service) flushContinuousBucket(ctx context.Context, cfg MonitorSettings
 	}
 	sample := b.toSample(s.EffectiveDeviceName())
 	if cfg.CompareDirect && !isDirect && ctx.Err() == nil {
-		if dLoss, dAvg, ok := s.probeDirectBaseline(ctx); ok {
+		base := s.probeDirectBaselineCached(ctx)
+		if base.ok {
 			sample.HasDirect = true
-			sample.DirectLossRate = dLoss
-			sample.DirectAvgRTT = dAvg
+			sample.DirectLossRate = base.lossRate
+			sample.DirectAvgRTT = base.avgRTT
+			sample.DirectTarget = base.target
+			sample.DirectProbeMode = base.probeMode
 		}
 	}
 	s.storeMu.Lock()
@@ -533,6 +718,40 @@ func (s *Service) flushContinuousBucket(ctx context.Context, cfg MonitorSettings
 }
 
 func (s *Service) runContinuousMonitor(ctx context.Context, cfg MonitorSettings) {
+	targets := effectiveMonitorTargets(cfg)
+	var (
+		aggMu     sync.Mutex
+		aggCounts = make(map[string][2]int, len(targets))
+		wg        sync.WaitGroup
+	)
+	updateActive := func(key string, sent, lost int) {
+		aggMu.Lock()
+		aggCounts[key] = [2]int{sent, lost}
+		var totalSent, totalLost int
+		for _, v := range aggCounts {
+			totalSent += v[0]
+			totalLost += v[1]
+		}
+		aggMu.Unlock()
+		s.monMu.Lock()
+		s.monActiveSent = totalSent
+		s.monActiveLost = totalLost
+		s.monMu.Unlock()
+	}
+
+	for _, t := range targets {
+		wg.Add(1)
+		go func(proxy string) {
+			defer wg.Done()
+			s.runContinuousWorker(ctx, cfg, proxy, func(sent, lost int) {
+				updateActive(proxy, sent, lost)
+			})
+		}(t)
+	}
+	wg.Wait()
+}
+
+func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, proxy string, onBucketCount func(sent, lost int)) {
 	var (
 		mu       sync.Mutex
 		bucket   continuousBucket
@@ -569,7 +788,7 @@ func (s *Service) runContinuousMonitor(ctx context.Context, cfg MonitorSettings)
 		if s.proxyMgr == nil {
 			return false
 		}
-		h, err := s.proxyMgr.ResolveDialer(ctx, cfg.Proxy)
+		h, err := s.proxyMgr.ResolveDialer(ctx, proxy)
 		if err != nil {
 			s.setMonitorError(err.Error())
 			return false
@@ -658,7 +877,7 @@ func (s *Service) runContinuousMonitor(ctx context.Context, cfg MonitorSettings)
 	defer ticker.Stop()
 
 	lastTick := time.Now()
-	bucket.reset(s.resolveMonitorProxyLabel(cfg.Proxy, handle), probeStr, target)
+	bucket.reset(s.resolveMonitorProxyLabel(proxy, handle), probeStr, target)
 	defer func() {
 		mu.Lock()
 		isDirect := handle != nil && handle.Direct
@@ -690,7 +909,7 @@ func (s *Service) runContinuousMonitor(ctx context.Context, cfg MonitorSettings)
 				}
 				mu.Lock()
 				if bucket.sent == 0 {
-					bucket.reset(s.resolveMonitorProxyLabel(cfg.Proxy, handle), probeStr, target)
+					bucket.reset(s.resolveMonitorProxyLabel(proxy, handle), probeStr, target)
 				}
 				mu.Unlock()
 			}
@@ -710,15 +929,14 @@ func (s *Service) runContinuousMonitor(ctx context.Context, cfg MonitorSettings)
 			if shouldFlush {
 				flushCopy = bucket
 				isDirect = handle != nil && handle.Direct
-				bucket.reset(s.resolveMonitorProxyLabel(cfg.Proxy, handle), probeStr, target)
+				bucket.reset(s.resolveMonitorProxyLabel(proxy, handle), probeStr, target)
 				actSent, actLost = 0, 0
 			}
 			mu.Unlock()
 
-			s.monMu.Lock()
-			s.monActiveSent = actSent
-			s.monActiveLost = actLost
-			s.monMu.Unlock()
+			if onBucketCount != nil {
+				onBucketCount(actSent, actLost)
+			}
 
 			if shouldFlush {
 				s.flushContinuousBucket(ctx, cfg, &flushCopy, isDirect)

@@ -214,17 +214,18 @@ type PacketLossRecord struct {
 
 // MonitorSettings 表示 24 小时丢包监控配置。
 type MonitorSettings struct {
-	Enabled         bool    `json:"enabled"`
-	Mode            string  `json:"mode"`             // "periodic" | "continuous"
-	IntervalMinutes int     `json:"interval_minutes"` // 定时模式：1 / 5 / 10 / 15
-	ContinuousSec   int     `json:"continuous_sec"`   // 连续模式：2 / 3 / 5 秒
-	BucketMinutes   int     `json:"bucket_minutes"`   // 连续模式聚合桶分钟数（默认 5）
-	Proxy           string  `json:"proxy"`            // "" 跟随默认策略组，或指定节点/策略组
-	Target          string  `json:"target"`           // "auto" / "cloudflare" / "google" / "miwifi"
-	CompareDirect   bool    `json:"compare_direct"`   // 是否同时做直连对照
-	BurstVerify     bool    `json:"burst_verify"`     // 丢包升高时是否立即补测复核
-	AlertThreshold  float64 `json:"alert_threshold"`  // 异常阈值百分比（默认 2.0%）
-	RetentionDays   int     `json:"retention_days"`   // 样本保留天数（默认 7 天）
+	Enabled         bool     `json:"enabled"`
+	Mode            string   `json:"mode"`              // "periodic" | "continuous"
+	IntervalMinutes int      `json:"interval_minutes"`  // 定时模式：1 / 5 / 10 / 15
+	ContinuousSec   int      `json:"continuous_sec"`    // 连续模式：2 / 3 / 5 秒
+	BucketMinutes   int      `json:"bucket_minutes"`    // 连续模式聚合桶分钟数（默认 5）
+	Proxy           string   `json:"proxy"`             // "" 跟随默认策略组，或单选时的节点/策略组（向下兼容）
+	Proxies         []string `json:"proxies,omitempty"` // 多选监控目标列表（为空时回退 Proxy 或默认策略组）
+	Target          string   `json:"target"`            // "auto" / "cloudflare" / "google" / "miwifi"
+	CompareDirect   bool     `json:"compare_direct"`    // 是否同时做国内直连对照
+	BurstVerify     bool     `json:"burst_verify"`      // 丢包升高时是否立即补测复核
+	AlertThreshold  float64  `json:"alert_threshold"`   // 异常阈值百分比（默认 2.0%）
+	RetentionDays   int      `json:"retention_days"`    // 样本保留天数（默认 7 天）
 }
 
 // DefaultMonitorSettings 返回默认 24 小时丢包监控配置（默认关闭，用户手动开启）。
@@ -261,10 +262,12 @@ type MonitorSample struct {
 	AvgRTT         float64 `json:"avg_rtt"`
 	P95RTT         float64 `json:"p95_rtt"`
 	Jitter         float64 `json:"jitter"`
-	BurstVerified  bool    `json:"burst_verified,omitempty"`
-	HasDirect      bool    `json:"has_direct,omitempty"`
-	DirectLossRate float64 `json:"direct_loss_rate,omitempty"`
-	DirectAvgRTT   float64 `json:"direct_avg_rtt,omitempty"`
+	BurstVerified   bool    `json:"burst_verified,omitempty"`
+	HasDirect       bool    `json:"has_direct,omitempty"`
+	DirectLossRate  float64 `json:"direct_loss_rate,omitempty"`
+	DirectAvgRTT    float64 `json:"direct_avg_rtt,omitempty"`
+	DirectTarget    string  `json:"direct_target,omitempty"`
+	DirectProbeMode string  `json:"direct_probe_mode,omitempty"`
 }
 
 // MonitorStatus 表示 24 小时丢包监控运行状态。
@@ -273,6 +276,7 @@ type MonitorStatus struct {
 	Settings             MonitorSettings `json:"settings"`
 	LastSample           *MonitorSample  `json:"last_sample,omitempty"`
 	SampleCount          int             `json:"sample_count"`
+	ActiveProxies        []string        `json:"active_proxies,omitempty"`
 	ActiveBucketSent     int             `json:"active_bucket_sent"`
 	ActiveBucketLost     int             `json:"active_bucket_lost"`
 	ActiveBucketLossRate float64         `json:"active_bucket_loss_rate"`
@@ -289,7 +293,9 @@ type MonitorQueryResult struct {
 	PeakTime          int64           `json:"peak_time,omitempty"`
 	AlertCount        int             `json:"alert_count"`
 	AvgRTT            float64         `json:"avg_rtt"`
+	AvgP95RTT         float64         `json:"avg_p95_rtt,omitempty"`
 	DirectAvgLossRate float64         `json:"direct_avg_loss_rate"`
+	DirectAvgRTT      float64         `json:"direct_avg_rtt,omitempty"`
 	HasDirect         bool            `json:"has_direct"`
 }
 

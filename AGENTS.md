@@ -13,7 +13,14 @@
   - `.github/workflows/build-verge.yml`
 - **版本号递增约定**：
   - 每次变更递增值序号，例如 `beta.5` → `beta.6`（若切换通道可使用 `rc.1` 等）
-- 若仅修改纯文档（如 `README.md`、`GUIDE.md`、`AGENTS.md`）且用户未要求重新发版，则不递增 `VERSION`。
+- 若仅修改纯文档（如 `README.md`、`GUIDE.md`、`AGENTS.md`、`CHANGELOG.md`）且用户未要求重新发版，则不递增 `VERSION`。
+
+### 更新说明编写规范（强制）
+
+- 每次递增 `VERSION` 准备发版时，**必须在根目录 `CHANGELOG.md` 顶部补充对应版本的更新说明**。
+- 推荐标题格式：`## v<upstream>-<VERSION> (YYYY-MM-DD)`（如 `## v2.6.0-beta.7 (2026-12-22)`，亦兼容 `## <VERSION> (YYYY-MM-DD)`）。
+- 正文请使用标准 Markdown（标题、列表、加粗、行内代码、链接、引用块），避免 GFM 表格、删除线或任务列表，确保应用内更新弹窗与 GitHub 页面渲染一致。
+- **双端同步机制**：CI 发布时通过 `scripts/generate-release-notes.mjs` 自动将 `CHANGELOG.md` 中对应版本的更新说明**置顶写入** GitHub Release 正文；应用内更新弹窗（`CustomUpdateViewer`）直接渲染 GitHub Release 正文，因此发版后在 GitHub Release 页面和应用内更新弹窗中均可直接看到更新说明。
 
 ## 2. 目录边界与开发约定
 
@@ -25,4 +32,4 @@
 1. Go 单元测试：在 `toolbox-core/` 下运行相关包的 `go test`（Go 临时编译目录已通过 `GOTMPDIR` 固定至项目根目录 `.tmp/go/`，`scripts/build-sidecar.mjs` 也会自动注入该目录，本机可通过 `go env -w` 持久化）
 2. 构建 Sidecar 并同步补丁：`node scripts/apply-patch.mjs`
 3. 前端类型检查：在 `upstream/clash-verge-rev/` 下运行 `pnpm.cmd exec tsc --noEmit`
-4. 提交推送前检查 `VERSION` 是否已按规则递增（如涉及代码改动）
+4. 提交推送前检查 `VERSION` 是否已按规则递增（如涉及代码改动），并确认根目录 `CHANGELOG.md` 已补充对应版本更新说明（可运行 `node scripts/generate-release-notes.mjs --check` 校验）

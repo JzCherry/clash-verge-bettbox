@@ -10,8 +10,8 @@
 - **多源网络测速**（独立侧边栏入口 `/speedtest`）：支持不切换全局节点直接指定任意出站节点测速，内置 Apple / Cloudflare / Ookla 三测速源、HTTP/1.1 & H2 & H3(QUIC) 自动回退、空载延迟、抖动、负载延迟、RPM、实时波形与历史记录。
 - **连通性测试**（升级原 `/unlock` 入口）：覆盖 19 个 AI / 流媒体 / 常用服务 / 国内与港澳台平台，支持单节点流式检测、单平台独立重测，以及**多节点并发批量矩阵测试**。
 - **首页 IP 风险检测**：首页卡片展示出口 IP、地区、ASN/ISP、一键隐私打码及 Scamalytics 风险评分（含 Proxy/VPN/机房/Tor 标记与 24 小时本地缓存）。
-- **双通道应用更新检查**：在「设置 → Verge 高级设置」中支持自由切换 **修改版（直连本仓库）** 与 **官方原版（上游 Clash Verge Rev）** 更新来源，修改版支持应用内镜像加速下载、SHA-256 自动校验与原地覆盖升级。
-- **自动化同步构建**：提供 [build-verge.yml](./.github/workflows/build-verge.yml) 每 6 小时自动检测上游最新 Release、注入并发布带有 `v<upstream>-<VERSION>` 版本号（如 `v2.6.0-beta.5`，由根目录 [VERSION](./VERSION) 控制）的 **ClashBox** GitHub Release 安装包。
+- **双通道应用更新检查**：在「设置 → Verge 高级设置」中支持自由切换 **修改版（直连本仓库）** 与 **官方原版（上游 Clash Verge Rev）** 更新来源；修改版支持应用内镜像加速下载、SHA-256 自动校验与原地覆盖升级，更新弹窗直接展示置顶的版本更新说明（与 GitHub Release 同步）。
+- **自动化同步构建**：提供 [build-verge.yml](./.github/workflows/build-verge.yml) 每 6 小时自动检测上游最新 Release、注入并发布带有 `v<upstream>-<VERSION>` 版本号（如 `v2.6.0-beta.6`，由根目录 [VERSION](./VERSION) 控制）的 **ClashBox** GitHub Release 安装包；更新说明统一在根目录 [CHANGELOG.md](./CHANGELOG.md) 维护，发版时自动置顶同步至 GitHub Release 页面与应用内更新弹窗。
 
 完整架构说明、本机实测环境记录、换新设备从零部署步骤与上游升级指南请查阅：
 👉 **[GUIDE.md](./GUIDE.md)**

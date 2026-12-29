@@ -19,7 +19,8 @@ const (
 	monitorSamplesFile     = "monitor_samples.json"
 	syncMetaFile           = "sync_meta.json"
 	maxHistoryCount        = 300
-	maxMonitorSamplesTotal = 5000
+	maxMonitorSamplesTotal = 15000
+	maxMonitorProxies      = 12
 )
 
 type Store struct {
@@ -166,14 +167,41 @@ func sanitizeMonitorSettings(cfg MonitorSettings) MonitorSettings {
 		cfg.BucketMinutes = 30
 	}
 	cfg.Proxy = strings.TrimSpace(cfg.Proxy)
+	cleanProxies := make([]string, 0, len(cfg.Proxies))
+	seen := make(map[string]struct{}, len(cfg.Proxies))
+	for _, p := range cfg.Proxies {
+		name := strings.TrimSpace(p)
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		cleanProxies = append(cleanProxies, name)
+		if len(cleanProxies) >= maxMonitorProxies {
+			break
+		}
+	}
+	if len(cleanProxies) == 0 && cfg.Proxy != "" {
+		cleanProxies = []string{cfg.Proxy}
+	}
+	cfg.Proxies = cleanProxies
+	if len(cfg.Proxies) == 1 {
+		cfg.Proxy = cfg.Proxies[0]
+	} else {
+		cfg.Proxy = ""
+	}
 	cfg.Target = strings.TrimSpace(cfg.Target)
 	if cfg.Target == "" {
 		cfg.Target = "auto"
 	}
 	if cfg.AlertThreshold <= 0 {
 		cfg.AlertThreshold = 2.0
-	} else if cfg.AlertThreshold > 100 {
-		cfg.AlertThreshold = 100
+	} else if cfg.AlertThreshold < 0.5 {
+		cfg.AlertThreshold = 0.5
+	} else if cfg.AlertThreshold > 50 {
+		cfg.AlertThreshold = 50
 	}
 	if cfg.RetentionDays < 1 {
 		cfg.RetentionDays = 7
@@ -353,8 +381,12 @@ func (s *Store) SaveMonitorSamples(samples []MonitorSample, retentionDays int) (
 }
 
 func (s *Store) AppendMonitorSample(sample MonitorSample, retentionDays int) ([]MonitorSample, error) {
+	return s.AppendMonitorSamples([]MonitorSample{sample}, retentionDays)
+}
+
+func (s *Store) AppendMonitorSamples(batch []MonitorSample, retentionDays int) ([]MonitorSample, error) {
 	samples := s.ListMonitorSamples()
-	samples = append(samples, sample)
+	samples = append(samples, batch...)
 	return s.SaveMonitorSamples(samples, retentionDays)
 }
 
