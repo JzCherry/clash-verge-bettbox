@@ -135,6 +135,7 @@ export interface CustomMessages {
     monTargetFollow: string
     monCompareDirect: string
     monBurstVerify: string
+    monRange1h: string
     monRange6h: string
     monRange24h: string
     monRange7d: string
@@ -197,6 +198,29 @@ export interface CustomMessages {
     monHttpUrlApply: string
     monPathHintFmt: string
     monTooltipTarget: string
+    monStateOk: string
+    monStateMild: string
+    monStateWarn: string
+    monStateSevere: string
+    monStateDown: string
+    monZoomIn: string
+    monZoomOut: string
+    monZoomReset: string
+    monWheelZoomTip: string
+    monZoomSelectionFmt: string
+    monZoomBadge: string
+    monHeightSmart: string
+    monHeightLinear: string
+    monBucketMergedFmt: string
+    monZoomExpandHint: string
+    monRttToggleShow: string
+    monRttToggleHide: string
+    monDrilldownTip: string
+    monDirectLaneTitle: string
+    monMinimapHint: string
+    monMergedBadge: string
+    monPeakShortFmt: string
+    monPeakAvgLabel: string
     settingsTitle: string
     historyTitle: string
     historyEmpty: string
@@ -540,6 +564,7 @@ const ZH_CN: CustomMessages = {
     monTargetFollow: '跟随默认策略组',
     monCompareDirect: '国内直连对照',
     monBurstVerify: '异常复核',
+    monRange1h: '1 小时',
     monRange6h: '6 小时',
     monRange24h: '24 小时',
     monRange7d: '7 天',
@@ -593,7 +618,7 @@ const ZH_CN: CustomMessages = {
     monTooltipProxyLoss: '代理丢包',
     monTooltipDirectLoss: '国内直连',
     monTooltipOooFmt: '乱序 {n}',
-    monTooltipHint: '在图表任意高度滑动可吸附最近采样点；点击图例可单独显隐曲线',
+    monTooltipHint: '拖拽框选放大查看细节 · 缩略条可拖曳/缩放选区 · Ctrl+滚轮缩放 · Shift+拖拽平移 · 双击复位',
     monProtoLabel: '探测协议',
     monProtoUDP: 'UDP (STUN)',
     monProtoHTTP: 'HTTPS (国外网站)',
@@ -602,6 +627,29 @@ const ZH_CN: CustomMessages = {
     monHttpUrlApply: '应用',
     monPathHintFmt: '链路：本机 → 代理节点 → {t} → 返程',
     monTooltipTarget: '探测目标',
+    monStateOk: '0% 正常',
+    monStateMild: '≤{th}% 轻微',
+    monStateWarn: '≤20% 偏高',
+    monStateSevere: '>20% 严重',
+    monStateDown: '100% 断连',
+    monZoomIn: '放大',
+    monZoomOut: '缩小',
+    monZoomReset: '复位全景',
+    monWheelZoomTip: '切换滚轮缩放模式（默认按住 Ctrl+滚轮缩放）',
+    monZoomSelectionFmt: '选区 {start} – {end}（{dur}）',
+    monZoomBadge: '选区',
+    monHeightSmart: '智能高度',
+    monHeightLinear: '线性',
+    monBucketMergedFmt: '每柱聚合 ≤{n} 点（峰值保真）',
+    monZoomExpandHint: '拖选此区域可放大查看逐点明细',
+    monRttToggleShow: '展开延迟',
+    monRttToggleHide: '收起延迟',
+    monDrilldownTip: '点击进入单节点精查视图',
+    monDirectLaneTitle: '国内直连基线',
+    monMinimapHint: '拖拽框选 / 移动选区 / 拖动手柄调整范围 / 双击复位',
+    monMergedBadge: '聚合',
+    monPeakShortFmt: '峰值 {p}%',
+    monPeakAvgLabel: '峰值/均值',
     settingsTitle: '测速设置',
     historyTitle: '测速记录',
     historyEmpty: '暂无测速记录',
@@ -947,6 +995,7 @@ const ZH_TW: CustomMessages = {
     monTargetFollow: '跟隨預設策略組',
     monCompareDirect: '國內直連對照',
     monBurstVerify: '異常複核',
+    monRange1h: '1 小時',
     monRange6h: '6 小時',
     monRange24h: '24 小時',
     monRange7d: '7 天',
@@ -1000,7 +1049,7 @@ const ZH_TW: CustomMessages = {
     monTooltipProxyLoss: '代理掉包',
     monTooltipDirectLoss: '國內直連',
     monTooltipOooFmt: '亂序 {n}',
-    monTooltipHint: '在圖表任意高度滑動可吸附最近採樣點；點擊圖例可單獨顯隱曲線',
+    monTooltipHint: '拖曳框選放大檢視細節 · 縮圖條可拖曳/縮放選區 · Ctrl+滾輪縮放 · Shift+拖曳平移 · 雙擊重設',
     monProtoLabel: '探測協定',
     monProtoUDP: 'UDP (STUN)',
     monProtoHTTP: 'HTTPS (國外網站)',
@@ -1009,6 +1058,29 @@ const ZH_TW: CustomMessages = {
     monHttpUrlApply: '套用',
     monPathHintFmt: '鏈路：本機 → 代理節點 → {t} → 返程',
     monTooltipTarget: '探測目標',
+    monStateOk: '0% 正常',
+    monStateMild: '≤{th}% 輕微',
+    monStateWarn: '≤20% 偏高',
+    monStateSevere: '>20% 嚴重',
+    monStateDown: '100% 斷線',
+    monZoomIn: '放大',
+    monZoomOut: '縮小',
+    monZoomReset: '重設全景',
+    monWheelZoomTip: '切換滾輪縮放模式（預設按住 Ctrl+滾輪縮放）',
+    monZoomSelectionFmt: '選區 {start} – {end}（{dur}）',
+    monZoomBadge: '選區',
+    monHeightSmart: '智慧高度',
+    monHeightLinear: '線性',
+    monBucketMergedFmt: '每柱聚合 ≤{n} 點（峰值保真）',
+    monZoomExpandHint: '拖選此區域可放大檢視逐點明細',
+    monRttToggleShow: '展開延遲',
+    monRttToggleHide: '收起延遲',
+    monDrilldownTip: '點擊進入單節點精查檢視',
+    monDirectLaneTitle: '國內直連基線',
+    monMinimapHint: '拖曳框選 / 移動選區 / 拖動手把調整範圍 / 雙擊重設',
+    monMergedBadge: '聚合',
+    monPeakShortFmt: '峰值 {p}%',
+    monPeakAvgLabel: '峰值/均值',
     settingsTitle: '測速設定',
     historyTitle: '測速紀錄',
     historyEmpty: '暫無測速紀錄',
@@ -1355,6 +1427,7 @@ const EN_US: CustomMessages = {
     monTargetFollow: 'Follow Default Group',
     monCompareDirect: 'CN Direct Baseline',
     monBurstVerify: 'Burst verify',
+    monRange1h: '1h',
     monRange6h: '6h',
     monRange24h: '24h',
     monRange7d: '7d',
@@ -1408,7 +1481,7 @@ const EN_US: CustomMessages = {
     monTooltipProxyLoss: 'Proxy Loss',
     monTooltipDirectLoss: 'CN Direct',
     monTooltipOooFmt: 'OOO {n}',
-    monTooltipHint: 'Hover anywhere on the chart to snap; click legend items to toggle series',
+    monTooltipHint: 'Drag to zoom · Brush minimap to pan/resize · Ctrl+Wheel zoom · Shift+Drag pan · Double-click to reset',
     monProtoLabel: 'Protocol',
     monProtoUDP: 'UDP (STUN)',
     monProtoHTTP: 'HTTPS (Website)',
@@ -1417,6 +1490,29 @@ const EN_US: CustomMessages = {
     monHttpUrlApply: 'Apply',
     monPathHintFmt: 'Path: Local → Proxy → {t} → Return',
     monTooltipTarget: 'Target',
+    monStateOk: '0% OK',
+    monStateMild: '≤{th}% Mild',
+    monStateWarn: '≤20% Warn',
+    monStateSevere: '>20% High',
+    monStateDown: '100% Down',
+    monZoomIn: 'Zoom in',
+    monZoomOut: 'Zoom out',
+    monZoomReset: 'Reset view',
+    monWheelZoomTip: 'Toggle direct wheel zoom (otherwise hold Ctrl+Wheel)',
+    monZoomSelectionFmt: 'Zoom {start} – {end} ({dur})',
+    monZoomBadge: 'Zoom',
+    monHeightSmart: 'Smart H',
+    monHeightLinear: 'Linear',
+    monBucketMergedFmt: 'Up to {n} pts/bar (peak)',
+    monZoomExpandHint: 'Drag-select here to zoom in for per-sample detail',
+    monRttToggleShow: 'Show RTT',
+    monRttToggleHide: 'Hide RTT',
+    monDrilldownTip: 'Click to inspect this node in detail',
+    monDirectLaneTitle: 'CN Direct Baseline',
+    monMinimapHint: 'Drag to brush / move / resize handles / double-click to reset',
+    monMergedBadge: 'Merged',
+    monPeakShortFmt: 'Peak {p}%',
+    monPeakAvgLabel: 'Peak/Avg',
     settingsTitle: 'Speed Test Settings',
     historyTitle: 'Speed Test History',
     historyEmpty: 'No speed test records yet',

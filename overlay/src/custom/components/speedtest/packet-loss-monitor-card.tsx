@@ -48,7 +48,8 @@ import {
 } from '@/custom/api/speedtest'
 import { useCustomMessages } from '@/custom/i18n'
 
-import { MonitorChart, proxyColorAt } from './monitor-chart'
+import { MonitorChart } from './monitor-chart'
+import { proxyColorAt } from './monitor-chart-utils'
 import { MonitorNodesDialog } from './monitor-nodes-dialog'
 
 interface PacketLossMonitorCardProps {
@@ -142,6 +143,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
   const [hours, setHours] = useState<number>(24)
   const [deviceFilter, setDeviceFilter] = useState<string>('')
   const [activeProxy, setActiveProxy] = useState<string>('') // '' = all/compare; non-empty = single node detail
+  const [zoomRange, setZoomRange] = useState<[number, number] | null>(null)
   const [nodesDialogOpen, setNodesDialogOpen] = useState(false)
   const [probing, setProbing] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
@@ -220,6 +222,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
       await clearMonitorSamples()
       setConfirmClear(false)
       setActiveProxy('')
+      setZoomRange(null)
       await loadData()
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -266,12 +269,8 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
     return out
   }, [configuredProxies, query.proxies])
 
-  // Keep activeProxy valid when query.proxies changes
-  useEffect(() => {
-    if (activeProxy && !query.proxies.includes(activeProxy)) {
-      setActiveProxy('')
-    }
-  }, [activeProxy, query.proxies])
+  // Derive valid activeProxy without calling setState inside an effect
+  const effectiveActiveProxy = activeProxy && query.proxies.includes(activeProxy) ? activeProxy : ''
 
   // Per-node quick stats for the selector bar
   const perNodeStats = useMemo(() => {
@@ -288,12 +287,18 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
   }, [query.samples])
 
   const viewSamples = useMemo(() => {
-    if (!activeProxy) return query.samples
-    return query.samples.filter((s) => s.proxy === activeProxy)
-  }, [query.samples, activeProxy])
+    if (!effectiveActiveProxy) return query.samples
+    return query.samples.filter((s) => s.proxy === effectiveActiveProxy)
+  }, [query.samples, effectiveActiveProxy])
+
+  const statsSamples = useMemo(() => {
+    if (!zoomRange) return viewSamples
+    const [zStart, zEnd] = zoomRange
+    return viewSamples.filter((s) => s.time >= zStart && s.time <= zEnd)
+  }, [viewSamples, zoomRange])
 
   const viewStats = useMemo(() => {
-    const n = viewSamples.length
+    const n = statsSamples.length
     if (n === 0) {
       return {
         count: 0,
@@ -310,6 +315,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
     }
     let sumLoss = 0
     let sumRtt = 0
+    let rttCount = 0
     let sumP95 = 0
     let p95Count = 0
     let alerts = 0
@@ -318,9 +324,12 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
     let peakProxy = ''
     let sumDirectLoss = 0
     let directCount = 0
-    for (const s of viewSamples) {
+    for (const s of statsSamples) {
       sumLoss += s.loss_rate
-      sumRtt += s.avg_rtt
+      if (s.avg_rtt > 0) {
+        sumRtt += s.avg_rtt
+        rttCount++
+      }
       if (s.p95_rtt > 0) {
         sumP95 += s.p95_rtt
         p95Count++
@@ -343,14 +352,14 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
       peakTime,
       peakProxy,
       alerts,
-      avgRtt: sumRtt / n,
+      avgRtt: rttCount > 0 ? sumRtt / rttCount : 0,
       avgP95: p95Count > 0 ? sumP95 / p95Count : 0,
       hasDirect: directCount > 0,
       directAvgLoss: directCount > 0 ? sumDirectLoss / directCount : 0,
     }
-  }, [viewSamples, settings.alert_threshold])
+  }, [statsSamples, settings.alert_threshold])
 
-  const multiChartMode = !activeProxy && query.proxies.length > 1
+  const multiChartMode = !effectiveActiveProxy && query.proxies.length > 1
   const nodesBtnLabel =
     configuredProxies.length === 0
       ? `${msg.speedtest.monTargetNode}: ${msg.speedtest.monTargetFollow}`
@@ -677,6 +686,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatMini
                 label={msg.speedtest.monAvgLoss}
+                badge={zoomRange ? msg.speedtest.monZoomBadge : undefined}
                 value={viewStats.count > 0 ? `${viewStats.avgLoss.toFixed(1)}%` : '-'}
                 sub={
                   viewStats.hasDirect
@@ -697,6 +707,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatMini
                 label={msg.speedtest.monPeakLoss}
+                badge={zoomRange ? msg.speedtest.monZoomBadge : undefined}
                 value={viewStats.count > 0 ? `${viewStats.peakLoss.toFixed(1)}%` : '-'}
                 sub={
                   viewStats.peakTime
@@ -715,6 +726,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatMini
                 label={msg.speedtest.monAlerts}
+                badge={zoomRange ? msg.speedtest.monZoomBadge : undefined}
                 value={viewStats.count > 0 ? String(viewStats.alerts) : '-'}
                 sub={`> ${settings.alert_threshold}%`}
                 color={viewStats.alerts > 0 ? 'warning.main' : 'success.main'}
@@ -723,6 +735,7 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatMini
                 label={msg.speedtest.monAvgRtt}
+                badge={zoomRange ? msg.speedtest.monZoomBadge : undefined}
                 value={viewStats.avgRtt > 0 ? `${Math.round(viewStats.avgRtt)} ms` : '-'}
                 sub={
                   viewStats.avgP95 > 0
@@ -744,10 +757,16 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
               exclusive
               value={hours}
               onChange={(_e, val: number | null) => {
-                if (val) setHours(val)
+                if (val) {
+                  setHours(val)
+                  setZoomRange(null)
+                }
               }}
               sx={{ height: 26 }}
             >
+              <ToggleButton value={1} sx={{ px: 1.1, py: 0, fontSize: 11.5 }}>
+                {msg.speedtest.monRange1h}
+              </ToggleButton>
               <ToggleButton value={6} sx={{ px: 1.1, py: 0, fontSize: 11.5 }}>
                 {msg.speedtest.monRange6h}
               </ToggleButton>
@@ -764,7 +783,10 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
                 <Select
                   displayEmpty
                   value={deviceFilter}
-                  onChange={(e) => setDeviceFilter(e.target.value)}
+                  onChange={(e) => {
+                    setDeviceFilter(e.target.value)
+                    setZoomRange(null)
+                  }}
                   renderValue={(val) => (val ? String(val) : msg.speedtest.syncAllDevices)}
                   sx={compactSelectSx(28)}
                 >
@@ -787,17 +809,20 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
               <Chip
                 size="small"
                 clickable
-                color={activeProxy === '' ? 'primary' : 'default'}
-                variant={activeProxy === '' ? 'filled' : 'outlined'}
+                color={effectiveActiveProxy === '' ? 'primary' : 'default'}
+                variant={effectiveActiveProxy === '' ? 'filled' : 'outlined'}
                 label={msg.speedtest.monNodesAllCompareFmt.replace('{n}', String(orderedQueryProxies.length))}
-                onClick={() => setActiveProxy('')}
+                onClick={() => {
+                  setActiveProxy('')
+                  setZoomRange(null)
+                }}
                 sx={{ height: 24, fontSize: 11.5 }}
               />
               {orderedQueryProxies.map((proxy) => {
                 const idx = Math.max(0, nodeOrder.indexOf(proxy))
                 const dotColor = proxyColorAt(idx)
                 const st = perNodeStats.get(proxy)
-                const isActive = activeProxy === proxy
+                const isActive = effectiveActiveProxy === proxy
                 return (
                   <Tooltip key={proxy} title={proxy} arrow enterDelay={400}>
                     <Chip
@@ -817,7 +842,10 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
                         />
                       }
                       label={`${proxy}${st ? ` · ${st.avgLoss.toFixed(1)}%` : ''}`}
-                      onClick={() => setActiveProxy(isActive ? '' : proxy)}
+                      onClick={() => {
+                        setActiveProxy(isActive ? '' : proxy)
+                        setZoomRange(null)
+                      }}
                       sx={{ height: 24, fontSize: 11.5, fontVariantNumeric: 'tabular-nums', maxWidth: 220 }}
                     />
                   </Tooltip>
@@ -845,11 +873,17 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
             </Box>
           ) : (
             <MonitorChart
+              key={`${hours}-${deviceFilter}-${effectiveActiveProxy || '__all__'}`}
               samples={viewSamples}
               nodeOrder={nodeOrder}
               multiMode={multiChartMode}
               alertThreshold={settings.alert_threshold}
               hours={hours}
+              onSelectProxy={(p) => {
+                setActiveProxy(p)
+                setZoomRange(null)
+              }}
+              onZoomChange={setZoomRange}
             />
           )}
         </Stack>
@@ -888,11 +922,13 @@ export const PacketLossMonitorCard = (_props: PacketLossMonitorCardProps) => {
 
 const StatMini = ({
   label,
+  badge,
   value,
   sub,
   color,
 }: {
   label: string
+  badge?: string
   value: string
   sub?: string
   color?: string
@@ -908,9 +944,27 @@ const StatMini = ({
         height: '100%',
       }}
     >
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-        {label}
-      </Typography>
+      <Stack direction="row" spacing={0.6} sx={{ alignItems: 'center' }}>
+        <Typography variant="caption" color="text.secondary">
+          {label}
+        </Typography>
+        {badge && (
+          <Box
+            sx={{
+              px: 0.5,
+              py: 0.05,
+              borderRadius: 0.75,
+              bgcolor: alpha(theme.palette.primary.main, isDark ? 0.22 : 0.12),
+              color: 'primary.main',
+              fontSize: 9.5,
+              fontWeight: 700,
+              lineHeight: 1.3,
+            }}
+          >
+            {badge}
+          </Box>
+        )}
+      </Stack>
       <Typography
         variant="h6"
         sx={{

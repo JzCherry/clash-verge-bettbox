@@ -27,9 +27,14 @@ const (
 	monitorDirectIntervalMs   = 130
 	monitorProbeTimeoutMs     = 1200
 	monitorHTTPTimeoutMs      = 2500
-	monitorMinFlushPackets    = 5
-	monitorMaxConcurrency     = 4
-	monitorDirectCacheTTL     = 20 * time.Second
+	monitorMinFlushPackets                  = 5
+	monitorMaxConcurrency                   = 4
+	monitorDirectCacheTTL                   = 20 * time.Second
+	monitorContinuousFailReconnectThreshold = 3
+	monitorReconnectBaseBackoff             = 5 * time.Second
+	monitorReconnectMaxBackoff              = 30 * time.Second
+	monitorReconnectCooldownWindow          = 60 * time.Second
+	monitorResolveDialerTimeout             = 10 * time.Second
 )
 
 type directBaselineResult struct {
@@ -169,7 +174,7 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 	proxySet := map[string]bool{}
 	filtered := make([]MonitorSample, 0, len(all))
 	var sumLoss, sumRTT, sumP95RTT, sumDirectLoss, sumDirectRTT float64
-	var p95Count, directCount, directRTTCount int
+	var rttCount, p95Count, directCount, directRTTCount int
 	var peakLoss float64
 	var peakTime int64
 	alertCount := 0
@@ -192,7 +197,10 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 		}
 		filtered = append(filtered, item)
 		sumLoss += item.LossRate
-		sumRTT += item.AvgRTT
+		if item.AvgRTT > 0 {
+			sumRTT += item.AvgRTT
+			rttCount++
+		}
 		if item.P95RTT > 0 {
 			sumP95RTT += item.P95RTT
 			p95Count++
@@ -244,9 +252,11 @@ func (s *Service) QueryMonitorSamples(hours int, device, proxy string) MonitorQu
 	}
 	if n := len(filtered); n > 0 {
 		res.AvgLossRate = round2(sumLoss / float64(n))
-		res.AvgRTT = round2(sumRTT / float64(n))
 		res.PeakLossRate = round2(peakLoss)
 		res.PeakTime = peakTime
+	}
+	if rttCount > 0 {
+		res.AvgRTT = round2(sumRTT / float64(rttCount))
 	}
 	if p95Count > 0 {
 		res.AvgP95RTT = round2(sumP95RTT / float64(p95Count))
@@ -769,10 +779,312 @@ func (s *Service) runContinuousMonitor(ctx context.Context, cfg MonitorSettings)
 	wg.Wait()
 }
 
+type continuousProbeResult struct {
+	rttMs  float64
+	ok     bool
+	broken bool
+}
+
+type continuousSessionInfo struct {
+	proxyLabel          string
+	probeMode           string
+	target              string
+	isDirect            bool
+	passiveHTTPFallback bool
+}
+
+type continuousWorkerDeps struct {
+	stepDur         time.Duration
+	bucketDur       time.Duration
+	sleepThreshold  time.Duration
+	baseBackoff     time.Duration
+	maxBackoff      time.Duration
+	cooldownWindow  time.Duration
+	failThreshold   int
+	fallbackLabel   string
+	isPaused        func() bool
+	setup           func() (continuousSessionInfo, bool)
+	probe           func() continuousProbeResult
+	cleanup         func()
+	onBucketCount   func(sent, lost int)
+	onFlush         func(ctx context.Context, b continuousBucket, isDirect bool)
+	now             func() time.Time
+}
+
+func calcReconnectBackoff(attempt int, base, maxDur time.Duration) time.Duration {
+	if attempt <= 0 {
+		return 0
+	}
+	if base <= 0 {
+		base = monitorReconnectBaseBackoff
+	}
+	if maxDur <= 0 {
+		maxDur = monitorReconnectMaxBackoff
+	}
+	d := base
+	for i := 1; i < attempt; i++ {
+		if d >= maxDur/2 {
+			return maxDur
+		}
+		d *= 2
+	}
+	if d > maxDur {
+		return maxDur
+	}
+	return d
+}
+
+func isFatalPacketErr(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		return false
+	}
+	return true
+}
+
+func runContinuousWorkerLoop(ctx context.Context, deps continuousWorkerDeps) {
+	nowFn := deps.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	failThreshold := deps.failThreshold
+	if failThreshold <= 0 {
+		failThreshold = monitorContinuousFailReconnectThreshold
+	}
+	baseBackoff := deps.baseBackoff
+	if baseBackoff <= 0 {
+		baseBackoff = monitorReconnectBaseBackoff
+	}
+	maxBackoff := deps.maxBackoff
+	if maxBackoff <= 0 {
+		maxBackoff = monitorReconnectMaxBackoff
+	}
+	cooldownWindow := deps.cooldownWindow
+	if cooldownWindow <= 0 {
+		cooldownWindow = monitorReconnectCooldownWindow
+	}
+	sleepThreshold := deps.sleepThreshold
+	if sleepThreshold <= 0 {
+		sleepThreshold = max(deps.stepDur*4, 15*time.Second)
+	}
+
+	var (
+		bucket              continuousBucket
+		hasSession          bool
+		lastKnownProxy      = deps.fallbackLabel
+		lastKnownProbeMode  string
+		lastKnownTarget     string
+		lastKnownDirect     bool
+		passiveHTTPFallback bool
+		consecutiveFailures int
+		reconnectAttempts   int
+		nextReconnectAt     time.Time
+		lastSetupAt         time.Time
+		flushWg             sync.WaitGroup
+		flushSem            = make(chan struct{}, 1)
+	)
+
+	scheduleFlush := func(bCopy continuousBucket, isDirect bool) {
+		if deps.onFlush == nil {
+			return
+		}
+		select {
+		case flushSem <- struct{}{}:
+			flushWg.Add(1)
+			go func() {
+				defer flushWg.Done()
+				defer func() { <-flushSem }()
+				deps.onFlush(ctx, bCopy, isDirect)
+			}()
+		default:
+			// 上一个刷盘仍在执行（例如直连对照超时），避免并发堆积，直接以短超时跳过直连对照或同步落盘
+			flushWg.Add(1)
+			go func() {
+				defer flushWg.Done()
+				deps.onFlush(ctx, bCopy, isDirect)
+			}()
+		}
+	}
+
+	cleanupSession := func() {
+		if deps.cleanup != nil {
+			deps.cleanup()
+		}
+		hasSession = false
+		passiveHTTPFallback = false
+	}
+
+	trySetup := func(now time.Time) bool {
+		if deps.setup == nil {
+			return false
+		}
+		info, ok := deps.setup()
+		if !ok {
+			reconnectAttempts++
+			nextReconnectAt = now.Add(calcReconnectBackoff(reconnectAttempts, baseBackoff, maxBackoff))
+			return false
+		}
+		hasSession = true
+		lastSetupAt = now
+		consecutiveFailures = 0
+		if info.proxyLabel != "" {
+			lastKnownProxy = info.proxyLabel
+		}
+		if info.probeMode != "" {
+			lastKnownProbeMode = info.probeMode
+		}
+		if info.target != "" {
+			lastKnownTarget = info.target
+		}
+		lastKnownDirect = info.isDirect
+		passiveHTTPFallback = info.passiveHTTPFallback
+		if bucket.sent == 0 {
+			bucket.reset(lastKnownProxy, lastKnownProbeMode, lastKnownTarget)
+		} else {
+			if bucket.proxy == "" {
+				bucket.proxy = lastKnownProxy
+			}
+			if bucket.probeMode == "" {
+				bucket.probeMode = lastKnownProbeMode
+			}
+			if bucket.target == "" {
+				bucket.target = lastKnownTarget
+			}
+		}
+		return true
+	}
+
+	bucket.reset(lastKnownProxy, lastKnownProbeMode, lastKnownTarget)
+
+	defer func() {
+		cleanupSession()
+		bCopy := bucket
+		isDirect := lastKnownDirect
+		flushWg.Wait()
+		if deps.onFlush != nil {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			deps.onFlush(flushCtx, bCopy, isDirect)
+		}
+	}()
+
+	ticker := time.NewTicker(deps.stepDur)
+	defer ticker.Stop()
+
+	lastLoopEnd := nowFn()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			// 以“上一轮处理完毕”时刻计算间隔，避免 setup()/刷盘耗时误判为系统休眠
+			if now.Sub(lastLoopEnd) > sleepThreshold {
+				cleanupSession()
+				consecutiveFailures = 0
+				reconnectAttempts = 0
+				nextReconnectAt = time.Time{}
+				lastLoopEnd = nowFn()
+				continue
+			}
+			if deps.isPaused != nil && deps.isPaused() {
+				lastLoopEnd = nowFn()
+				continue
+			}
+
+			var res continuousProbeResult
+			if !hasSession {
+				if !nextReconnectAt.IsZero() && now.Before(nextReconnectAt) {
+					// 退避冷却期内仍如实计入丢包，避免真实断网时出现监控盲区
+					res = continuousProbeResult{ok: false}
+				} else if trySetup(now) {
+					res = deps.probe()
+					if res.broken {
+						cleanupSession()
+						reconnectAttempts++
+						nextReconnectAt = nowFn().Add(calcReconnectBackoff(reconnectAttempts, baseBackoff, maxBackoff))
+						res.ok = false
+					}
+				} else {
+					res = continuousProbeResult{ok: false}
+				}
+			} else {
+				res = deps.probe()
+				if res.broken {
+					// 通道已明确断开（EOF/closed/reset）：立即销毁并原地重连重试一次
+					cleanupSession()
+					if trySetup(nowFn()) {
+						res = deps.probe()
+						if res.broken {
+							cleanupSession()
+							reconnectAttempts++
+							nextReconnectAt = nowFn().Add(calcReconnectBackoff(reconnectAttempts, baseBackoff, maxBackoff))
+							res.ok = false
+						}
+					} else {
+						res = continuousProbeResult{ok: false}
+					}
+				}
+			}
+
+			if res.ok {
+				consecutiveFailures = 0
+				reconnectAttempts = 0
+				nextReconnectAt = time.Time{}
+			} else if hasSession && !res.broken {
+				consecutiveFailures++
+				if consecutiveFailures >= failThreshold {
+					// 连续多次静默超时（可能遭遇 NAT 映射失效或半开黑洞）：主动销毁重建
+					cleanupSession()
+					consecutiveFailures = 0
+					if !lastSetupAt.IsZero() && nowFn().Sub(lastSetupAt) < cooldownWindow {
+						reconnectAttempts++
+						nextReconnectAt = nowFn().Add(calcReconnectBackoff(reconnectAttempts, baseBackoff, maxBackoff))
+					} else {
+						nextReconnectAt = time.Time{}
+					}
+				}
+			}
+
+			bucket.sent++
+			if res.ok {
+				bucket.received++
+				bucket.rtts = append(bucket.rtts, res.rttMs)
+			} else {
+				bucket.lost++
+			}
+
+			actSent, actLost := bucket.sent, bucket.lost
+			var flushCopy continuousBucket
+			var flushDirect bool
+			shouldFlush := now.Sub(bucket.startedAt) >= deps.bucketDur
+			if shouldFlush {
+				flushCopy = bucket
+				flushDirect = lastKnownDirect
+				bucket.reset(lastKnownProxy, lastKnownProbeMode, lastKnownTarget)
+				actSent, actLost = 0, 0
+				// 若此前被动降级为 HTTP，在桶结束时重置会话以便下个桶重新预检 UDP STUN
+				if passiveHTTPFallback {
+					cleanupSession()
+					nextReconnectAt = time.Time{}
+				}
+			}
+
+			if deps.onBucketCount != nil {
+				deps.onBucketCount(actSent, actLost)
+			}
+			if shouldFlush {
+				scheduleFlush(flushCopy, flushDirect)
+			}
+			lastLoopEnd = nowFn()
+		}
+	}
+}
+
 func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, proxy string, onBucketCount func(sent, lost int)) {
 	var (
-		mu       sync.Mutex
-		bucket   continuousBucket
 		seq      uint32
 		handle   *nodeproxy.DialerHandle
 		pc       net.PacketConn
@@ -799,21 +1111,24 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 			handle.Close()
 			handle = nil
 		}
+		udpMode = false
 	}
-	defer cleanup()
 
-	setup := func() bool {
+	setup := func() (continuousSessionInfo, bool) {
 		cleanup()
 		if s.proxyMgr == nil {
-			return false
+			return continuousSessionInfo{}, false
 		}
-		h, err := s.proxyMgr.ResolveDialer(ctx, proxy)
+		resolveCtx, cancelResolve := context.WithTimeout(ctx, monitorResolveDialerTimeout)
+		h, err := s.proxyMgr.ResolveDialer(resolveCtx, proxy)
+		cancelResolve()
 		if err != nil {
 			s.setMonitorError(err.Error())
-			return false
+			return continuousSessionInfo{}, false
 		}
 		handle = h
 		s.setMonitorError("")
+		proxyLabel := s.resolveMonitorProxyLabel(proxy, h)
 
 		// 若显式选择 HTTPS 端到端探测模式，直接复用连接访问指定国外网站
 		if cfg.ProbeProtocol == MonitorProbeHTTP {
@@ -835,9 +1150,16 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 					return http.ErrUseLastResponse
 				},
 			}
-			return true
+			return continuousSessionInfo{
+				proxyLabel:          proxyLabel,
+				probeMode:           probeStr,
+				target:              target,
+				isDirect:            h.Direct,
+				passiveHTTPFallback: false,
+			}, true
 		}
 
+		// preflightSTUN / ListenUDP 必须使用 worker 长生命周期 ctx，避免流被短超时 context 提前关闭
 		if h.SupportUDP && h.ListenUDP != nil {
 			if cands, err := resolveSTUNCandidates(cfg.Target, h.Direct); err == nil {
 				if cand, conn, addr, _, ok := preflightSTUN(ctx, h, cands); ok {
@@ -847,10 +1169,17 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 					probeStr = PacketLossModeUDP
 					target = cand.addr
 					nonce = randomNonce()
-					return true
+					return continuousSessionInfo{
+						proxyLabel:          proxyLabel,
+						probeMode:           probeStr,
+						target:              target,
+						isDirect:            h.Direct,
+						passiveHTTPFallback: false,
+					}, true
 				}
 			}
 		}
+
 		// 降级为 HTTP 单包探活
 		udpMode = false
 		probeStr = PacketLossModeHTTP
@@ -866,135 +1195,102 @@ func (s *Service) runContinuousWorker(ctx context.Context, cfg MonitorSettings, 
 			DisableKeepAlives: true,
 		}
 		httpCli = &http.Client{Transport: tr}
-		return true
+		return continuousSessionInfo{
+			proxyLabel:          proxyLabel,
+			probeMode:           probeStr,
+			target:              target,
+			isDirect:            h.Direct,
+			passiveHTTPFallback: h.SupportUDP && h.ListenUDP != nil,
+		}, true
 	}
 
-	probeSingle := func() (rttMs float64, ok bool) {
+	probeSingle := func() continuousProbeResult {
 		seq++
 		timeoutMs := monitorProbeTimeoutMs
 		if cfg.ProbeProtocol == MonitorProbeHTTP {
 			timeoutMs = monitorHTTPTimeoutMs
 		}
 		timeout := time.Duration(timeoutMs) * time.Millisecond
-		if udpMode && pc != nil && remote != nil {
+		if udpMode {
+			if pc == nil || remote == nil {
+				return continuousProbeResult{broken: true}
+			}
 			pkt := buildSTUNBindingRequest(nonce, seq)
 			start := time.Now()
 			if _, err := pc.WriteTo(pkt[:], remote); err != nil {
-				return 0, false
+				return continuousProbeResult{broken: isFatalPacketErr(ctx, err)}
 			}
 			deadline := start.Add(timeout)
 			buf := make([]byte, 1500)
 			for time.Now().Before(deadline) {
 				if ctx.Err() != nil {
-					return 0, false
+					return continuousProbeResult{}
 				}
 				_ = pc.SetReadDeadline(deadline)
 				n, _, err := pc.ReadFrom(buf)
 				if err != nil {
-					return 0, false
+					return continuousProbeResult{broken: isFatalPacketErr(ctx, err)}
 				}
 				if gotSeq, _, valid := parseSTUNBindingResponse(buf[:n], nonce); valid && gotSeq == seq {
-					return round2(float64(time.Since(start).Microseconds()) / 1000.0), true
+					return continuousProbeResult{
+						rttMs: round2(float64(time.Since(start).Microseconds()) / 1000.0),
+						ok:    true,
+					}
 				}
 			}
-			return 0, false
+			return continuousProbeResult{}
 		}
-		if httpCli != nil && httpURL != "" {
-			method := httpMeth
-			if method == "" {
-				method = http.MethodGet
-			}
-			reqCtx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			start := time.Now()
-			req, err := http.NewRequestWithContext(reqCtx, method, httpURL, nil)
-			if err != nil {
-				return 0, false
-			}
-			req.Header.Set("User-Agent", "ClashBox-Monitor/1.0")
-			resp, err := httpCli.Do(req)
-			if err != nil {
-				return 0, false
-			}
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
-			_ = resp.Body.Close()
-			if resp.StatusCode >= 200 && (resp.StatusCode < 400 || (cfg.ProbeProtocol == MonitorProbeHTTP && resp.StatusCode < 500)) {
-				return round2(float64(time.Since(start).Microseconds()) / 1000.0), true
-			}
+		if httpCli == nil || httpURL == "" {
+			return continuousProbeResult{broken: true}
 		}
-		return 0, false
-	}
-
-	bucketDur := time.Duration(cfg.BucketMinutes) * time.Minute
-	stepDur := time.Duration(cfg.ContinuousSec) * time.Second
-	ticker := time.NewTicker(stepDur)
-	defer ticker.Stop()
-
-	lastTick := time.Now()
-	bucket.reset(s.resolveMonitorProxyLabel(proxy, handle), probeStr, target)
-	defer func() {
-		mu.Lock()
-		isDirect := handle != nil && handle.Direct
-		bCopy := bucket
-		mu.Unlock()
-		flushCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		method := httpMeth
+		if method == "" {
+			method = http.MethodGet
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		s.flushContinuousBucket(flushCtx, cfg, &bCopy, isDirect)
-	}()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-ticker.C:
-			// 检测系统休眠/时钟跳跃，重置 socket 避免把休眠期间计入丢包
-			gap := now.Sub(lastTick)
-			lastTick = now
-			if gap > stepDur*4 {
-				cleanup()
-				continue
+		start := time.Now()
+		req, err := http.NewRequestWithContext(reqCtx, method, httpURL, nil)
+		if err != nil {
+			return continuousProbeResult{}
+		}
+		req.Header.Set("User-Agent", "ClashBox-Monitor/1.0")
+		resp, err := httpCli.Do(req)
+		if err != nil {
+			lower := strings.ToLower(err.Error())
+			if strings.Contains(lower, "eof") || strings.Contains(lower, "closed") || strings.Contains(lower, "reset") || strings.Contains(lower, "broken pipe") {
+				httpCli.CloseIdleConnections()
 			}
-			if s.IsSpeedTestRunning() {
-				continue
-			}
-			if handle == nil {
-				if !setup() {
-					continue
-				}
-				mu.Lock()
-				if bucket.sent == 0 {
-					bucket.reset(s.resolveMonitorProxyLabel(proxy, handle), probeStr, target)
-				}
-				mu.Unlock()
-			}
-			rtt, ok := probeSingle()
-			mu.Lock()
-			bucket.sent++
-			if ok {
-				bucket.received++
-				bucket.rtts = append(bucket.rtts, rtt)
-			} else {
-				bucket.lost++
-			}
-			actSent, actLost := bucket.sent, bucket.lost
-			shouldFlush := now.Sub(bucket.startedAt) >= bucketDur
-			var flushCopy continuousBucket
-			var isDirect bool
-			if shouldFlush {
-				flushCopy = bucket
-				isDirect = handle != nil && handle.Direct
-				bucket.reset(s.resolveMonitorProxyLabel(proxy, handle), probeStr, target)
-				actSent, actLost = 0, 0
-			}
-			mu.Unlock()
-
-			if onBucketCount != nil {
-				onBucketCount(actSent, actLost)
-			}
-
-			if shouldFlush {
-				s.flushContinuousBucket(ctx, cfg, &flushCopy, isDirect)
+			return continuousProbeResult{}
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && (resp.StatusCode < 400 || (cfg.ProbeProtocol == MonitorProbeHTTP && resp.StatusCode < 500)) {
+			return continuousProbeResult{
+				rttMs: round2(float64(time.Since(start).Microseconds()) / 1000.0),
+				ok:    true,
 			}
 		}
+		return continuousProbeResult{}
 	}
+
+	stepDur := time.Duration(cfg.ContinuousSec) * time.Second
+	runContinuousWorkerLoop(ctx, continuousWorkerDeps{
+		stepDur:        stepDur,
+		bucketDur:      time.Duration(cfg.BucketMinutes) * time.Minute,
+		sleepThreshold: max(stepDur*4, 15*time.Second),
+		baseBackoff:    monitorReconnectBaseBackoff,
+		maxBackoff:     monitorReconnectMaxBackoff,
+		cooldownWindow: monitorReconnectCooldownWindow,
+		failThreshold:  monitorContinuousFailReconnectThreshold,
+		fallbackLabel:  s.resolveMonitorProxyLabel(proxy, nil),
+		isPaused:       s.IsSpeedTestRunning,
+		setup:          setup,
+		probe:          probeSingle,
+		cleanup:        cleanup,
+		onBucketCount:  onBucketCount,
+		onFlush: func(flushCtx context.Context, b continuousBucket, isDirect bool) {
+			s.flushContinuousBucket(flushCtx, cfg, &b, isDirect)
+		},
+	})
 }
